@@ -1,0 +1,12 @@
+{
+  "before": {
+    "big": {"bicycle_type":"road","use_roads":0.9,"avoid_bad_surfaces":0.9,"use_hills":0.8,"use_ferry":0,"cycling_speed":25},
+    "small": {"bicycle_type":"road","use_roads":0.6,"avoid_bad_surfaces":0.9,"use_hills":0.8,"use_ferry":0,"cycling_speed":25},
+    "gravel": {"bicycle_type":"cross","use_roads":0.1,"avoid_bad_surfaces":0,"use_hills":0.8,"use_ferry":0,"cycling_speed":20}
+  },
+  "after": {
+    "big": {"bicycle_type":"road","use_main_roads":1,"use_unpaved":0,"use_trails":0,"use_hills":1,"allowed_ferries":[],"cycling_speed":25},
+    "small": {"bicycle_type":"road","use_main_roads":0,"use_unpaved":0,"use_trails":0,"use_hills":1,"allowed_ferries":[],"cycling_speed":25},
+    "gravel": {"bicycle_type":"cross","use_main_roads":0,"use_unpaved":1,"use_trails":0.6,"use_hills":1,"allowed_ferries":[],"cycling_speed":20}
+  }
+}

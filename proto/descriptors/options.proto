@@ -137,6 +137,10 @@ message Costing {
     auto_pedestrian = 12; // turns into auto + pedestrian
   }
 
+  message AllowedFerries {
+    repeated uint64 way_ids = 1;
+  }
+
   message Options {
     oneof has_maneuver_penalty {
       float maneuver_penalty = 1;
@@ -371,6 +375,13 @@ message Costing {
     oneof has_use_curvature {
       float use_curvature = 100;
     }
+    oneof has_use_main_roads {
+      float use_main_roads = 101;
+    }
+    oneof has_use_unpaved {
+      float use_unpaved = 102;
+    }
+    AllowedFerries allowed_ferries = 103; // a message, to tell "no ferry at all" from "not given"
   }
 
   oneof has_options {
@@ -563,4 +574,6 @@ message Options {
   TileOptions tile_options = 64;                                   // additional /tile specific options
   repeated Levels exclude_levels = 65;                             // Levels to exclude within the exclude_polygon at the same index
   uint32 expansion_max_distance = 66;                              // Maximum path distance in meters for expansion. 0 = disabled.
+  bool edge_attributes = 67;                                       // Include the edges of each leg into the Valhalla serializer response
+  float elevation_smoothing = 68;                                  // Standard deviation in meters of the smoothing of the route elevation [default = 0.0]
 }

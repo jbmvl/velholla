@@ -5,6 +5,7 @@
 #include "midgard/pointll.h"
 #include "midgard/sequence.h"
 #include "midgard/util.h"
+#include "terrarium.h"
 #include "valhalla/baldr/curl_tilegetter.h"
 
 #include <boost/property_tree/ptree.hpp>
@@ -429,6 +430,14 @@ tile_data& tile_data::operator=(const tile_data& other) {
 
 sample::sample(const boost::property_tree::ptree& pt)
     : sample(pt.get<std::string>("additional_data.elevation", "")) {
+  const auto terrarium = pt.get<std::string>("additional_data.elevation_terrarium", "");
+  if (!terrarium.empty()) {
+    terrarium_ =
+        std::make_unique<terrarium_t>(terrarium,
+                                      pt.get<uint32_t>("additional_data.elevation_terrarium_zoom",
+                                                       13));
+  }
+
   url_ = pt.get<std::string>("additional_data.elevation_url", "");
 
   auto max_concurrent_users = pt.get<size_t>("mjolnir.max_concurrent_reader_users", 1);
@@ -451,6 +460,10 @@ sample::~sample() {
 }
 
 template <class coord_t> double sample::get(const coord_t& coord, tile_data& tile) {
+  if (terrarium_) {
+    return terrarium_->get(coord.first, coord.second);
+  }
+
   // check the cache and load
   auto lon = std::floor(coord.first);
   auto lat = std::floor(coord.second);

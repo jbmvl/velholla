@@ -1127,6 +1127,33 @@ components:
               description: >
                 **BETA**: A factor that multiplies the cost of steps or stairs, which are traversed at a pace of 1 km/h while carrying the bike.
                 1 only accounts for the slow pace, higher values avoid steps more strongly and lower values favor them.
+            use_main_roads:
+              type: number
+              minimum: 0
+              maximum: 1
+              description: >
+                Riding profile. 1 follows primary and secondary roads, 0 looks for tertiary, unclassified and cycleways and leaves the big roads alone. 
+                Giving any of `use_main_roads`, `use_unpaved` and `use_trails` replaces the model behind `use_roads` and `avoid_bad_surfaces`; the ones left out are 0.5.
+            use_unpaved:
+              type: number
+              minimum: 0
+              maximum: 1
+              description: >
+                Riding profile. 0 avoids unpaved ways even at the price of a long detour, 0.5 only accounts for the lower speed, 1 looks for them. See `use_main_roads`.
+            use_trails:
+              type: number
+              minimum: 0
+              maximum: 1
+              description: >
+                Riding profile. Willingness to take footpaths, bridleways, mountain bike trails and anything too rough to ride. 0 avoids them even at the price of a long 
+                detour, 1 almost ignores that they are trails. They are never forbidden, some places have no other access. See `use_main_roads`.
+            allowed_ferries:
+              type: array
+              items:
+                type: integer
+              description: >
+                OpenStreetMap way ids of the ferries the route may board. A listed ferry only costs its own time, and the bicycle may be walked along footways to reach it. The others are closed, unless there is no other way 
+                to the destination. An empty list closes them all; leave the option out to rely on `use_ferry`.
             bss_return_cost:
               type: number
               minimum: 0
@@ -1708,12 +1735,27 @@ components:
                 the route passes through) and `admin_crossings` (array of objects with
                 `from_admin_index`, `to_admin_index`, `from_shape_index`, and `to_shape_index`
                 indicating where and along which edge an administrative boundary is crossed).
+            edge_attributes:
+              type: boolean
+              default: false
+              description: >
+                When true, each leg includes an `edges` array describing the ways it follows:
+                shape indices, length, elapsed time, way id, use, road class, surface and names.
+                Legs that board a ferry also have a `ferries` array.
             elevation_interval:
               type: number
               minimum: 0
               x-rad-max: 100
               default: 0
               description: Elevation sample interval in meters along the path. 0 = no elevation.
+            elevation_smoothing:
+              type: number
+              minimum: 0
+              maximum: 500
+              default: 0
+              description: >
+                Standard deviation in meters of the smoothing of the elevation along the path, which
+                also straightens bridges, tunnels and ferries and caps grades. 0 = as in the graph.
             banner_instructions:
               type: boolean
               default: false

@@ -185,6 +185,8 @@ config = {
     },
     "additional_data": {
         "elevation": "/data/valhalla/elevation/",
+        "elevation_terrarium": Optional(str),
+        "elevation_terrarium_zoom": Optional(int),
         "elevation_url": Optional(str),
         "elevation_url_user_pw": Optional(str),
     },
@@ -528,6 +530,8 @@ help_text = {
     },
     "additional_data": {
         "elevation": "Location of elevation tiles",
+        "elevation_terrarium": "Location of Terrarium encoded WebP elevation tiles, laid out as {z}/{x}/{y}.webp. Read instead of `elevation` when given",
+        "elevation_terrarium_zoom": "Zoom at which to read the Terrarium elevation tiles, 13 by default. Tiles missing at this zoom are read from their ancestors",
         "elevation_url": "Http location to read elevations from. this address is used if elevation tiles were not found in the elevation directory. Ex.: http://<your_valhalla_tile_server_host>:<your_valhalla_tile_server_port>/some/Optional/path/{tilePath}?some=Optional&query=params. Valhalla will look for the {tilePath} portion of the url and fill this out with an elevation path when it makes a request for that particular elevation",
         "elevation_url_user_pw": 'User & password for HTTP basic auth in the form of "user:password"',
     },

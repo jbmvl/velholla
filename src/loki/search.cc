@@ -60,7 +60,8 @@ bool search_filter(const DirectedEdge* edge,
          (filter.exclude_tunnel() && edge->tunnel()) || (filter.exclude_bridge() && edge->bridge()) ||
          (filter.exclude_toll() && edge->toll()) ||
          (filter.exclude_ramp() && (edge->use() == Use::kRamp)) ||
-         (filter.exclude_ferry() && (edge->use() == Use::kFerry || edge->use() == Use::kRailFerry)) ||
+         ((filter.exclude_ferry() || costing.RestrictsFerries()) &&
+          (edge->use() == Use::kFerry || edge->use() == Use::kRailFerry)) ||
          (filter.exclude_steps() && edge->use() == Use::kSteps) ||
          (filter.exclude_closures() && (costing.flow_mask() & kCurrentFlowMask) &&
           tile->IsClosed(edge)) ||

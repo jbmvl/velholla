@@ -248,6 +248,18 @@ get_elevation(const TripLeg& path_leg, const float interval, const float start_d
 }
 
 /**
+ * Elevation along a path as a rider meets it: straight over bridges, through tunnels and on ferries,
+ * smoothed, and without grades no road or trail has. The leg is corrected as a whole, so there is no
+ * seam between edges.
+ * @param  path_leg  Trip path for this route leg.
+ * @param  interval  Elevation sampling interval (meters) along the path.
+ * @param  sigma     Standard deviation (meters) of the gaussian smoothing.
+ * @return  Returns an array of elevation postings along the path, laid out as get_elevation does.
+ */
+std::vector<float>
+get_smoothed_elevation(const TripLeg& path_leg, const float interval, const float sigma);
+
+/**
  * Serialize an incident.
  */
 void serializeIncidentProperties(rapidjson::writer_wrapper_t& writer,

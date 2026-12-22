@@ -2,6 +2,7 @@ file(GLOB headers ${VALHALLA_SOURCE_DIR}/valhalla/tyr/*.h)
 
 set(sources
   actor.cc
+  elevation_profile.cc
   height_serializer.cc
   isochrone_serializer.cc
   matrix_serializer.cc

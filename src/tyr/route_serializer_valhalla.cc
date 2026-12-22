@@ -6,6 +6,8 @@
 #include "proto_conversions.h"
 #include "tyr/serializers.h"
 
+#include <algorithm>
+#include <cmath>
 #include <vector>
 
 using namespace valhalla;
@@ -252,6 +254,116 @@ void turn_lanes(const TripLeg& leg,
 
     writer.end_array();
   }
+}
+
+/**
+ * Writes the edges of a leg, so that a client gets what it needs to know about the ways it follows
+ * without tracing the shape again. Edges are contiguous: each one starts where the previous ends,
+ * both along the shape and in time. Default values are left out to keep long routes small.
+ */
+void edges(const TripLeg& leg, const Options& options, rapidjson::writer_wrapper_t& writer) {
+  const bool miles = options.units() == Options::miles;
+  writer.start_array("edges");
+  for (int i = 0; i + 1 < leg.node_size(); ++i) {
+    const auto& edge = leg.node(i).edge();
+    writer.start_object();
+    writer("begin_shape_index", static_cast<uint64_t>(edge.begin_shape_index()));
+    writer("end_shape_index", static_cast<uint64_t>(edge.end_shape_index()));
+    writer.set_precision(tyr::kDefaultPrecision);
+    writer("length", miles ? edge.length_km() * kMilePerKm : edge.length_km());
+    // elapsed seconds since the start of the leg, once at the end of the edge
+    writer("elapsed_time", leg.node(i + 1).cost().elapsed_cost().seconds());
+    writer("way_id", static_cast<uint64_t>(edge.way_id()));
+    writer("use", to_string(static_cast<baldr::Use>(edge.use())));
+    writer("road_class", to_string(static_cast<baldr::RoadClass>(edge.road_class())));
+    writer("surface", to_string(static_cast<baldr::Surface>(edge.surface())));
+    if (edge.roundabout())
+      writer("roundabout", true);
+    if (edge.bridge())
+      writer("bridge", true);
+    if (edge.tunnel())
+      writer("tunnel", true);
+    if (edge.lane_count() > 1)
+      writer("lane_count", static_cast<uint64_t>(edge.lane_count()));
+    if (edge.cycle_lane() != 0)
+      writer("cycle_lane", to_string(static_cast<baldr::CycleLane>(edge.cycle_lane())));
+    if (edge.bicycle_network())
+      writer("bicycle_network", true);
+    if (edge.name_size() > 0) {
+      writer.start_array("names");
+      for (const auto& name : edge.name()) {
+        writer(name.value());
+      }
+      writer.end_array();
+    }
+    writer.end_object();
+  }
+  writer.end_array();
+}
+
+/**
+ * Writes the ferries a leg boards, consecutive edges of a crossing merged into one entry. The quays
+ * and the course are found in the shape. A ferry the request did not list is only there because
+ * nothing else leads to the destination, it is marked as not listed.
+ */
+void ferries(const TripLeg& leg, const Options& options, rapidjson::writer_wrapper_t& writer) {
+  auto is_ferry = [](const TripLeg::Edge& edge) {
+    const auto use = static_cast<baldr::Use>(edge.use());
+    return use == baldr::Use::kFerry || use == baldr::Use::kRailFerry;
+  };
+  const auto costing = options.costings().find(options.costing_type());
+  const auto& costing_options = costing != options.costings().end()
+                                    ? costing->second.options()
+                                    : Costing_Options::default_instance();
+  const bool has_list = costing_options.has_allowed_ferries();
+  const auto& listed = costing_options.allowed_ferries().way_ids();
+  const bool miles = options.units() == Options::miles;
+
+  bool any = false;
+  for (int i = 0; i + 1 < leg.node_size(); ++i) {
+    if (!is_ferry(leg.node(i).edge()))
+      continue;
+    if (!any)
+      writer.start_array("ferries");
+    any = true;
+
+    const auto& first = leg.node(i);
+    std::vector<uint64_t> way_ids;
+    double km = 0.0;
+    bool allowed = true;
+    for (; i + 1 < leg.node_size() && is_ferry(leg.node(i).edge()); ++i) {
+      const auto& edge = leg.node(i).edge();
+      km += edge.length_km();
+      if (way_ids.empty() || way_ids.back() != edge.way_id())
+        way_ids.push_back(edge.way_id());
+      allowed = allowed && std::find(listed.begin(), listed.end(), edge.way_id()) != listed.end();
+    }
+    // the loop above stopped on the node where the crossing ends
+    const auto& last = leg.node(i - 1).edge();
+
+    writer.start_object();
+    writer("begin_shape_index", static_cast<uint64_t>(first.edge().begin_shape_index()));
+    writer("end_shape_index", static_cast<uint64_t>(last.end_shape_index()));
+    writer.set_precision(tyr::kDefaultPrecision);
+    writer("length", miles ? km * kMilePerKm : km);
+    writer("time",
+           leg.node(i).cost().elapsed_cost().seconds() - first.cost().elapsed_cost().seconds());
+    writer.start_array("way_ids");
+    for (const auto id : way_ids)
+      writer(id);
+    writer.end_array();
+    if (first.edge().name_size() > 0) {
+      writer.start_array("names");
+      for (const auto& name : first.edge().name())
+        writer(name.value());
+      writer.end_array();
+    }
+    if (has_list)
+      writer("listed", allowed);
+    writer.end_object();
+  }
+  if (any)
+    writer.end_array();
 }
 
 void legs(valhalla::Api& api, int route_index, rapidjson::writer_wrapper_t& writer) {
@@ -573,19 +685,33 @@ void legs(valhalla::Api& api, int route_index, rapidjson::writer_wrapper_t& writ
       writer.end_array(); // maneuvers
     }
 
+    if (api.options().edge_attributes()) {
+      edges(*trip_leg_itr, api.options(), writer);
+      ferries(*trip_leg_itr, api.options(), writer);
+    }
+
     // Store elevation for the leg
+    float elevation_gain = 0.0f, elevation_loss = 0.0f;
     if (api.options().elevation_interval() > 0.0f) {
       writer.set_precision(1);
       float unit_factor = api.options().units() == Options::miles ? kFeetPerMeter : 1.0f;
       float interval = api.options().elevation_interval();
       writer("elevation_interval", interval * unit_factor);
-      auto elevation = tyr::get_elevation(*trip_leg_itr, interval);
+      const float smoothing = api.options().elevation_smoothing();
+      auto elevation = smoothing > 0.0f
+                           ? tyr::get_smoothed_elevation(*trip_leg_itr, interval, smoothing)
+                           : tyr::get_elevation(*trip_leg_itr, interval);
 
       writer.start_array("elevation");
       for (const auto& h : elevation) {
         writer(h * unit_factor);
       }
       writer.end_array(); // elevation
+
+      for (size_t i = 1; i < elevation.size(); ++i) {
+        const float climb = (elevation[i] - elevation[i - 1]) * unit_factor;
+        (climb > 0.0f ? elevation_gain : elevation_loss) += std::abs(climb);
+      }
     }
 
     writer.start_object("summary");
@@ -654,6 +780,11 @@ void legs(valhalla::Api& api, int route_index, rapidjson::writer_wrapper_t& writ
     writer("time", directions_leg.summary().time());
     writer.set_precision(length_prec);
     writer("length", directions_leg.summary().length());
+    if (api.options().elevation_interval() > 0.0f) {
+      writer.set_precision(1);
+      writer("elevation_gain", elevation_gain);
+      writer("elevation_loss", elevation_loss);
+    }
     writer.set_precision(tyr::kDefaultPrecision);
     writer("cost", trip_leg_itr->node().rbegin()->cost().elapsed_cost().cost());
     auto recost_itr = api.options().recostings().begin();

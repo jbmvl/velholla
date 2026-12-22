@@ -268,6 +268,15 @@ TEST(Standalone, ElevationCompareToSkadi) {
         std::cout << std::round(e.GetFloat() * 10) / 10 << std::endl;
       }
 
+      // the summary adds up the climbs and descents
+      const auto leg = "/trip/legs/" + std::to_string(leg_index) + "/summary/elevation_";
+      auto gain = rapidjson::get_child_optional(result, (leg + "gain").c_str());
+      auto loss = rapidjson::get_child_optional(result, (leg + "loss").c_str());
+      ASSERT_TRUE(gain && loss);
+      EXPECT_GT(gain->GetDouble() + loss->GetDouble(), 0);
+      EXPECT_NEAR(gain->GetDouble() - loss->GetDouble(),
+                  elevation_along_edges.back() - elevation_along_edges.front(), 0.3);
+
       result.Parse(height_json.c_str());
       // pull out the elevation from the height result
       elevation = rapidjson::get_child_optional(result, "/height");

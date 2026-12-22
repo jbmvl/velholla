@@ -193,6 +193,10 @@ These additional options are available for bicycle costing methods.
 | `use_living_streets` | This value indicates the willingness to take living streets. This is a range of values between 0 and 1. Values near 0 attempt to avoid living streets and values from 0.5 to 1 will currently have no effect on route selection. The default value is 0.5. Note that sometimes living streets are required to complete a route so values of 0 are not guaranteed to avoid living streets entirely. |
 | `avoid_bad_surfaces` | This value is meant to represent how much a cyclist wants to avoid roads with poor surfaces relative to the bicycle type being used. This is a range of values between 0 and 1. When the value is 0, there is no penalization of roads with different surface types; only bicycle speed on each surface is taken into account. As the value approaches 1, roads with poor surfaces for the bike are penalized heavier so that they are only taken if they significantly improve travel time. When the value is equal to 1, all bad surfaces are completely disallowed from routing, including start and end points. The default value is 0.25. |
 | `steps_factor` | **BETA**: A factor that multiplies the cost of steps or stairs, which are traversed at a pace of 1 km/h while carrying the bike. The range of values is from 0.1 to 100000, where 1 only accounts for the slow pace, higher values avoid steps more strongly and lower values favor them. The default value is 8. |
+| `use_main_roads` | Riding profile, from 0 to 1. 1 follows primary and secondary roads, 0 looks for tertiary, unclassified and cycleways and leaves the big roads alone. Giving any of `use_main_roads`, `use_unpaved` and `use_trails` replaces the model behind `use_roads` and `avoid_bad_surfaces`; the ones left out are 0.5. |
+| `use_unpaved` | Riding profile, from 0 to 1. 0 avoids unpaved ways even at the price of a long detour, 0.5 only accounts for the lower speed, 1 looks for them. See `use_main_roads`. |
+| `use_trails` | Riding profile, from 0 to 1. Willingness to take footpaths, bridleways, mountain bike trails and anything too rough to ride. 0 avoids them even at the price of a long detour, 1 almost ignores that they are trails. They are never forbidden, some places have no other access. See `use_main_roads`. |
+| `allowed_ferries` | Array of OpenStreetMap way ids: the ferries the route may board. A listed ferry only costs its own time, and the bicycle may be walked along footways to reach it. The others are closed, unless there is no other way to the destination, see [ferries](#ferries). An empty array closes them all; leave the option out to rely on `use_ferry`. |
 |`bss_return_cost`| This value is useful when `bikeshare` is chosen as travel mode. It is meant to give the time will be used to return a rental bike. This value will be displayed in the final directions and used to calculate the whole duration. The default value is 120 seconds.|
 |`bss_return_penalty`| This value is useful when `bikeshare` is chosen as travel mode. It is meant to describe the potential effort to return a rental bike. This value won't be displayed and used only inside of the algorithm.|
 | `shortest` | Changes the metric to quasi-shortest, i.e. purely distance-based costing. Note, this will disable all other costings & penalties. Also note, `shortest` will not disable hierarchy pruning, leading to potentially sub-optimal routes for some costing models. The default is `false`. |
@@ -370,11 +374,13 @@ For example a bus request with the result in Spanish using the OSRM (Open Source
 | `exclude_polygons` | One or more exterior rings of polygons in the form of nested JSON arrays, e.g. `[[[lon1, lat1], [lon2,lat2]],[[lon1,lat1],[lon2,lat2]]]`. Roads intersecting these rings will be avoided during path finding. Alternatively, pass a FeatureCollection of polygon features, where each feature may have a `levels` property, which must be an array of floats. If present, only edges intersecting the rings that also match one of the passed levels will be excluded (see example request below). Valhalla will close open rings (i.e. copy the first coordinate to the last position).|
 | `date_time` | This is the local date and time at the location.<ul><li>`type`<ul><li>0 - Current departure time.</li><li>1 - Specified departure time</li><li>2 - Specified arrival time. Not yet implemented for multimodal costing method.</li><li>3 - Invariant specified time. Time does not vary over the course of the path. Not implemented for multimodal or bike share routing</li></ul></li><li>`value` - the date and time is specified in ISO 8601 format (YYYY-MM-DDThh:mm) in the local time zone of departure or arrival.  For example "2016-07-03T08:06"</li></ul><br> |
 | `elevation_interval` | Elevation interval (meters) for requesting elevation along the route. Valhalla data must have been generated with elevation data. If no `elevation_interval` is specified, no elevation will be returned for the route. An elevation interval of 30 meters is recommended when elevation along the route is desired, matching the default data source's resolution. |
+| `elevation_smoothing` | Standard deviation, in meters, of a gaussian smoothing of the `elevation` along the route, up to 500. The default, 0, returns the elevation as it is in the graph. With smoothing, elevation also runs straight over bridges, through tunnels and along ferries, and grades are capped to 20 % on roads and 50 % on tracks, paths, footways and steps. `elevation_gain` and `elevation_loss` follow the smoothed elevation. |
 | `id` | Name your route request. If `id` is specified, the naming will be sent thru to the response. |
 | `linear_references` | When present and `true`, the successful `route` response will include a key `linear_references`. Its value is an array of base64-encoded [OpenLR location references][openlr], one for each graph edge of the road network matched by the input trace. |
 | `prioritize_bidirectional` | Prioritize `bidirectional a*` when `date_time.type = depart_at/current`. By default `time_dependent_forward a*` is used in these cases, but `bidirectional a*` is much faster. Currently it does not update the time (and speeds) when searching for the route path, but the ETA on that route is recalculated based on the time-dependent speeds |
 | `roundabout_exits` | A boolean indicating whether exit instructions at roundabouts should be added to the output or not. Default is true. |
 | `admin_crossings` | When present and `true`, the successful route summary will include the two keys `admins` and `admin_crossings`. `admins` is an array of administrative regions the route lies within. `admin_crossings` is an array of objects that contain `from_admin_index` and `to_admin_index`, which are indices into the `admins` array. They also contain `from_shape_index` and `to_shape_index`, which are start and end indices of the edge along which an administrative boundary is crossed. |
+| `edge_attributes` | When present and `true`, each leg of the route includes an `edges` array describing the ways it follows, which saves a call to `trace_attributes`. See [edges](#edges). Default `false`. |
 | `turn_lanes` | When present and `true`, each maneuver in the route response can include a `lanes` array describing lane-level guidance. The lanes array details possible `directions`, as well as which lanes are `valid` or `active` for following the maneuver. |
 | `linear_cost_factors` | Customized cost factors that influence path finding, specified as an array of JSON objects. Objects can be either a GeoJSON linestring feature or a plain object with a "shape" key whose value needs to be an encoded polyline with 6-digit precision. Valhalla will perform an edge walk (see [the map matching documentation](../map-matching.md) for more info) to match the geometry onto edges. The plain object or the GeoJSON properties then carry further information that controls how these edges are treated differently. Currently, the following are supported: <ul><li>`factor` (non-negative float): edges with factors larger than 1 will be increasingly avoided, while edges with factors smaller than 1 increasingly favored. Default 1 (no change).</li><li>**BETA**: `allow_types` (list of strings) for allowing edges. Currently, only `"all"` is supported, which unconditionally allows edge access.</li></ul> |
 | `reverse_time_tracking` (**BETA**) | Which time tracking strategy to use on the non-time aware expansion in the bidirectional routing algorithm: `disabled` will assume no time, `heuristic` will try a best guess based on the bee line distance between origin and destination. Default `heuristic` |
@@ -439,7 +445,34 @@ A `trip` contains one or more `legs`. For *n* number of `break` locations, there
 
 Each leg of the trip includes a summary, which is comprised of the same information as a trip summary but applied to the single leg of the trip. It also includes a `shape`, which is an [encoded polyline](https://developers.google.com/maps/documentation/utilities/polylinealgorithm) of the route path (with 6 digits decimal precision), and a list of `maneuvers` as a JSON array. For more about decoding route shapes, see these [code examples](../decoding.md).
 
-If `elevation_interval` is specified, each leg of the trip will return `elevation` along the route as a JSON array. The `elevation_interval` is also returned. Units for both `elevation` and `elevation_interval` are either meters or feet based on the input units specified.
+If `elevation_interval` is specified, each leg of the trip will return `elevation` along the route as a JSON array. The `elevation_interval` is also returned. Units for both `elevation` and `elevation_interval` are either meters or feet based on the input units specified. The leg `summary` then also has `elevation_gain` and `elevation_loss`, the sums of the climbs and descents between consecutive `elevation` values, in the same units.
+
+### Edges
+
+If `edge_attributes` is `true`, each leg has an `edges` array. Edges are contiguous: each one starts where the previous one ends.
+
+| Item | Description |
+| :---- | :----------- |
+| `begin_shape_index`, `end_shape_index` | Indices of the edge into the leg `shape`. |
+| `length` | Length of the edge, in kilometers or miles based on the input units specified. |
+| `elapsed_time` | Seconds since the start of the leg at the end of the edge. Includes the time spent at intersections. |
+| `way_id` | OpenStreetMap way id. |
+| `use`, `road_class`, `surface` | Same values as in `trace_attributes`. |
+| `names` | Names and refs of the way, if any. |
+| `roundabout`, `bridge`, `tunnel`, `bicycle_network` | `true`, omitted otherwise. |
+| `lane_count` | Omitted if there is only one lane. |
+| `cycle_lane` | Omitted if there is none. |
+
+### Ferries
+
+If `edge_attributes` is `true`, a leg that boards ferries has a `ferries` array, with one entry per crossing.
+
+| Item | Description |
+| :---- | :----------- |
+| `begin_shape_index`, `end_shape_index` | Indices of both quays into the leg `shape`; the crossing follows the shape in between. |
+| `length`, `time` | Length in the requested units and duration in seconds of the crossing. |
+| `way_ids`, `names` | OpenStreetMap way ids and names of the ferry. |
+| `listed` | Only with `allowed_ferries`: `false` if the ferry was not listed and is the only way to the destination. |
 
 Each maneuver includes:
 

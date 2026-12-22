@@ -13,6 +13,7 @@ namespace skadi {
 
 struct cache_t;
 class tile_data;
+class terrarium_t;
 
 class sample {
 public:
@@ -97,6 +98,9 @@ private:
    * @param[in] source_path File local storage directory.
    */
   void cache_initialisation(const std::string& source_path);
+
+  // Terrarium tiles, read instead of the .hgt files when configured
+  std::unique_ptr<terrarium_t> terrarium_;
 
   std::string url_;
   std::unique_ptr<baldr::tile_getter_t> remote_loader_;

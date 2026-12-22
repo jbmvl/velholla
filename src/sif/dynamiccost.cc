@@ -227,6 +227,12 @@ DynamicCost::DynamicCost(const Costing& costing,
   }
 
   SetCostFactorEdges(costing.options());
+
+  if (costing.options().has_allowed_ferries()) {
+    restrict_ferries_ = true;
+    allowed_ferries_.insert(costing.options().allowed_ferries().way_ids().begin(),
+                            costing.options().allowed_ferries().way_ids().end());
+  }
 }
 
 DynamicCost::~DynamicCost() {

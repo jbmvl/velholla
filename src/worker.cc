@@ -935,6 +935,11 @@ void from_json(rapidjson::Document& doc, Options::Action action, Api& api) {
     options.set_admin_crossings(*admin_crossings);
   }
 
+  auto edge_attributes = rapidjson::get_optional<bool>(doc, "/edge_attributes");
+  if (edge_attributes) {
+    options.set_edge_attributes(*edge_attributes);
+  }
+
   // whatever our costing is, check to see if we are going to ignore_closures
   std::stringstream ss;
   ss << "/costing_options/" << costing_str << "/ignore_closures";
@@ -1066,6 +1071,12 @@ void from_json(rapidjson::Document& doc, Options::Action action, Api& api) {
     options.set_elevation_interval(
         std::max(std::min(options.elevation_interval(), kMaxElevationInterval), 0.0f));
   }
+
+  // Smoothing of the elevation along a route, off by default
+  constexpr float kMaxElevationSmoothing = 500.0f;
+  options.set_elevation_smoothing(
+      std::clamp(rapidjson::get<float>(doc, "/elevation_smoothing", options.elevation_smoothing()),
+                 0.0f, kMaxElevationSmoothing));
 
   // Elevation service options
   options.set_range(rapidjson::get(doc, "/range", options.range()));

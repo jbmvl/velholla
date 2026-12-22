@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <memory>
 #include <unordered_map>
+#include <unordered_set>
 
 // macros aren't great but writing these out for every option is an abomination worse than this macro
 
@@ -538,7 +539,59 @@ public:
     const uint32_t access = forward ? edge->forwardaccess() : edge->reverseaccess();
     const uint32_t rev_access = forward ? edge->reverseaccess() : edge->forwardaccess();
     return (access & access_mode) || (ignore_oneways_ && (rev_access & access_mode)) ||
-           has_allowed_linear_edges_;
+           has_allowed_linear_edges_ ||
+           (restrict_ferries_ && IsFerry(edge) && (access & baldr::kAllAccess)) ||
+           (walk_to_ferries_ && IsWalkOnly(edge));
+  }
+
+  /**
+   * Whether an edge was built for walking and is closed to bicycles in both directions. Never a road:
+   * walking must not become a way to go against a oneway street.
+   */
+  static inline bool IsWalkOnly(const baldr::DirectedEdge* edge) {
+    if (((edge->forwardaccess() | edge->reverseaccess()) & baldr::kBicycleAccess) ||
+        !(edge->forwardaccess() & baldr::kPedestrianAccess)) {
+      return false;
+    }
+    switch (edge->use()) {
+      case baldr::Use::kFootway:
+      case baldr::Use::kSidewalk:
+      case baldr::Use::kPedestrian:
+      case baldr::Use::kPedestrianCrossing:
+      case baldr::Use::kPlatform:
+      case baldr::Use::kPath:
+      case baldr::Use::kSteps:
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  /**
+   * Whether the request lists the ferries that may be used (allowed_ferries).
+   */
+  inline bool RestrictsFerries() const {
+    return restrict_ferries_;
+  }
+
+  static inline bool IsFerry(const baldr::DirectedEdge* edge) {
+    return edge->use() == baldr::Use::kFerry || edge->use() == baldr::Use::kRailFerry;
+  }
+
+  /**
+   * Whether a ferry is one of those listed by the request.
+   */
+  inline bool IsListedFerry(const baldr::DirectedEdge* edge,
+                            const baldr::graph_tile_ptr& tile) const {
+    return allowed_ferries_.find(tile->edgeinfo(edge).wayid()) != allowed_ferries_.end();
+  }
+
+  /**
+   * With a list of ferries, the others are closed. The second pass opens them: it only runs when
+   * there is no other way, an island for instance.
+   */
+  inline bool FerryClosed(const baldr::DirectedEdge* edge, const baldr::graph_tile_ptr& tile) const {
+    return restrict_ferries_ && pass_ == 0 && IsFerry(edge) && !IsListedFerry(edge, tile);
   }
 
   /**
@@ -1518,6 +1571,12 @@ protected:
   std::unordered_map<baldr::GraphId, custom_cost_t> linear_cost_edges_;
   double min_linear_cost_factor_;
   bool has_allowed_linear_edges_{false};
+
+  // ferries the request allows, by way id
+  bool restrict_ferries_{false};
+  std::unordered_set<uint64_t> allowed_ferries_;
+  // the bicycle may be walked, some quays are only linked by a footway
+  bool walk_to_ferries_{false};
 
   /**
    * Get the base transition costs (and ferry factor) from the costing options.

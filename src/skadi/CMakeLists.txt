@@ -3,6 +3,7 @@ file(GLOB headers ${VALHALLA_SOURCE_DIR}/valhalla/skadi/*.h)
 valhalla_module(NAME skadi
   SOURCES
     sample.cc
+    terrarium.cc
     util.cc
   HEADERS
     ${headers}
@@ -17,4 +18,5 @@ valhalla_module(NAME skadi
     valhalla::baldr
     Boost::boost
     PkgConfig::ZLIB
-    ${lz4_target})
+    ${lz4_target}
+    ${webp_target})

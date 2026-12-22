@@ -51,7 +51,7 @@ target_include_directories(valhalla_test SYSTEM PUBLIC
 target_link_libraries(valhalla_test
   valhalla gtest gtest_main gmock
   $<$<BOOL:${ENABLE_COVERAGE}>:gcov>
-  ${CMAKE_THREAD_LIBS_INIT} ${lz4_target})
+  ${CMAKE_THREAD_LIBS_INIT} ${lz4_target} ${webp_target})
 target_compile_definitions(valhalla_test PUBLIC
   VALHALLA_SOURCE_DIR="${VALHALLA_SOURCE_DIR}/"
   VALHALLA_BUILD_DIR="${VALHALLA_BUILD_DIR}/")
@@ -93,7 +93,11 @@ set(tests aabb2 access_restriction actor admin attributes_controller configurati
   streetnames_us streetname_us tilehierarchy tiles transitdeparture transitroute transitschedule
   transitstop turn turnlanes util_midgard util_skadi vector2 verbal_text_formatter verbal_text_formatter_us
   verbal_text_formatter_us_co verbal_text_formatter_us_tx viterbi_search compression traffictile
-  incident_loading worker_nullptr_tiles curl_tilegetter filesystem_utils narrativebuilder util_odin)
+  incident_loading worker_nullptr_tiles curl_tilegetter filesystem_utils narrativebuilder util_odin elevation_profile)
+
+if(ENABLE_WEBP)
+  list(APPEND tests terrarium)
+endif()
 
 if(ENABLE_DATA_TOOLS)
   list(APPEND tests astar multimodal_astar complexrestriction countryaccess graphbuilder graphparser
@@ -426,6 +430,9 @@ if(NOT APPLE AND NOT WIN32)
 endif()
 
 add_dependencies(sample test_directories)
+if(ENABLE_WEBP)
+  add_dependencies(terrarium test_directories)
+endif()
 if(ENABLE_DATA_TOOLS)
   add_dependencies(actor utrecht_tiles)
   add_dependencies(mapmatch utrecht_tiles)

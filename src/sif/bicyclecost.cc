@@ -160,6 +160,59 @@ constexpr float kCycleLaneTransitionFactor[] = {
     0.1f   // Shoulder, separated cycle lane
 };
 
+// Riding profile, see BicycleCost::SetProfile. Every factor is >= 1: the edge cost never drops below
+// its time, which keeps the A* heuristic admissible.
+constexpr float kDefaultUseMainRoads = 0.5f;
+constexpr float kDefaultUseUnpaved = 0.5f;
+constexpr float kDefaultUseTrails = 0.5f;
+
+// Cost factor per road class for a rider who wants the main roads (use_main_roads = 1)...
+constexpr float kMainRoadsClassFactor[] = {
+    4.0f, // Motorway
+    1.2f, // Trunk
+    1.0f, // Primary
+    1.0f, // Secondary
+    1.2f, // Tertiary
+    1.5f, // Unclassified
+    1.6f, // Residential
+    2.0f  // Service, other
+};
+// ... and for one who wants the quiet ones (use_main_roads = 0)
+constexpr float kQuietRoadsClassFactor[] = {
+    8.0f, // Motorway
+    3.0f, // Trunk
+    2.2f, // Primary
+    1.6f, // Secondary
+    1.1f, // Tertiary
+    1.0f, // Unclassified
+    1.1f, // Residential
+    1.2f  // Service, other
+};
+// Dedicated cycleways are as good as a quiet road, but they are not a main road
+constexpr float kMainRoadsCyclewayFactor = 1.4f;
+constexpr float kQuietRoadsCyclewayFactor = 1.0f;
+
+// How much worse unpaved gets when use_unpaved goes from 0.5 down to 0, and how much worse paved gets
+// when it goes from 0.5 up to 1
+constexpr float kMaxUnpavedFactor = 15.0f;
+constexpr float kMaxPavedFactor = 2.0f;
+
+// Ways built for walking, or too rough to ride. The first applies with use_trails = 0, the second
+// with use_trails = 1: a hiking trail never becomes as good as a track.
+constexpr float kMaxTrailFactor = 20.0f;
+constexpr float kMinTrailFactor = 1.2f;
+
+// Walking the bicycle to a listed ferry: worth it to board, never as a shortcut
+constexpr uint32_t kWalkSpeed = 4;
+constexpr float kWalkFactor = 4.0f;
+
+// Fastest speed assumed by the A* heuristic under a riding profile, relative to the cycling speed
+constexpr float kProfileMaxSpeedRatio = 1.25f;
+
+// Expressways that bicycles may legally use: more than one lane per direction and fast
+constexpr uint32_t kExpresswaySpeed = 90; // KPH
+constexpr float kExpresswayFactor = 2.0f;
+
 // Factor when transitioning onto a living street
 constexpr float kLivingStreetTransitionFactor = 0.15f;
 
@@ -204,6 +257,9 @@ constexpr ranged_default_t<float> kUseRoadRange{0.0f, kDefaultUseRoad, 1.0f};
 constexpr ranged_default_t<float> kUseHillsRange{0.0f, kDefaultUseHills, 1.0f};
 constexpr ranged_default_t<float> kAvoidBadSurfacesRange{0.0f, kDefaultAvoidBadSurfaces, 1.0f};
 constexpr ranged_default_t<float> kStepsFactorRange{kMinFactor, kDefaultStepsFactor, kMaxFactor};
+constexpr ranged_default_t<float> kUseMainRoadsRange{0.0f, kDefaultUseMainRoads, 1.0f};
+constexpr ranged_default_t<float> kUseUnpavedRange{0.0f, kDefaultUseUnpaved, 1.0f};
+constexpr ranged_default_t<float> kUseTrailsRange{0.0f, kDefaultUseTrails, 1.0f};
 
 constexpr ranged_default_t<float> kBSSCostRange{0, kDefaultBssCost, kMaxPenalty};
 constexpr ranged_default_t<float> kBSSPenaltyRange{0, kDefaultBssPenalty, kMaxPenalty};
@@ -383,8 +439,10 @@ public:
    * estimate is less than the least possible time along roads.
    */
   virtual float AStarCostFactor() const override {
-    // Assume max speed of 2 * the average speed set for costing
-    return kSpeedFactor[static_cast<uint32_t>(2 * speed_)] * min_linear_cost_factor_;
+    // Assume max speed of 2 * the average speed set for costing. The factors of a riding profile are
+    // all >= 1, so a tighter bound explores far less and still finds the same paths in practice.
+    const float max_speed = (has_profile_ ? kProfileMaxSpeedRatio : 2.0f) * speed_;
+    return kSpeedFactor[static_cast<uint32_t>(max_speed)] * min_linear_cost_factor_;
   }
 
   /**
@@ -436,6 +494,75 @@ public:
   // Elevation/grade penalty (weighting applied based on the edge's weighted
   // grade (relative value from 0-15)
   float grade_penalty[16];
+
+  // The second pass opens the ferries that were not listed
+  bool AllowMultiPass() const override {
+    return restrict_ferries_;
+  }
+
+  // Few ferries are tagged for bicycles: a listed one is usable as long as someone may board it
+  bool IsAccessible(const baldr::DirectedEdge* edge) const override {
+    return DynamicCost::IsAccessible(edge) ||
+           (restrict_ferries_ && IsFerry(edge) && (edge->forwardaccess() & kAllAccess)) ||
+           (walk_to_ferries_ && IsWalkOnly(edge));
+  }
+
+  // Riding profile (use_main_roads, use_unpaved, use_trails): one cost factor per kind of way, road
+  // class and surface
+  enum ProfileKind : uint8_t { kProfileRoad, kProfileCycleway, kProfileTrack, kProfileTrail };
+  struct ProfileFactors {
+    float paved;
+    float unpaved;
+    float rough;
+  };
+  static constexpr uint32_t kProfileClasses = 8;
+  bool has_profile_;
+  ProfileFactors profile_factor_[4][kProfileClasses];
+
+  void SetProfile(const float use_main_roads, const float use_unpaved, const float use_trails);
+
+  float ProfileFactor(const baldr::DirectedEdge* edge) const {
+    ProfileKind kind = kProfileRoad;
+    switch (edge->use()) {
+      case Use::kCycleway:
+        kind = kProfileCycleway;
+        break;
+      case Use::kTrack:
+        kind = kProfileTrack;
+        break;
+      case Use::kMountainBike:
+      case Use::kSidewalk:
+      case Use::kFootway:
+      case Use::kPath:
+      case Use::kPedestrian:
+      case Use::kBridleway:
+      case Use::kPedestrianCrossing:
+        kind = kProfileTrail;
+        break;
+      default:
+        break;
+    }
+    const auto& factors = profile_factor_[kind][static_cast<uint32_t>(edge->classification())];
+    if (edge->surface() >= Surface::kPath || edge->sac_scale() >= SacScale::kMountainHiking) {
+      return factors.rough;
+    }
+    const float factor = edge->surface() >= Surface::kCompacted ? factors.unpaved : factors.paved;
+    return edge->speed() >= kExpresswaySpeed && edge->lanecount() > 1 ? factor * kExpresswayFactor
+                                                                      : factor;
+  }
+
+  // Compute bicycle speed. If you have to dismount on the edge then set speed to an average
+  // walking speed. Otherwise, set speed based on surface factor and grade. Lower bike speed
+  // for rougher surfaces (amount depends on on the bicycle type). Weighted grade (relative
+  // measure of elevation change along the edge) modulates speed based on elevation changes.
+  uint32_t BikeSpeed(const baldr::DirectedEdge* edge) const {
+    return edge->dismount()
+               ? kDismountSpeed
+               : static_cast<uint32_t>(
+                     (speed_ * surface_speed_factor_[static_cast<uint32_t>(edge->surface())] *
+                      kGradeBasedSpeedFactor[edge->weighted_grade()]) +
+                     0.5f);
+  }
 
 protected:
   /**
@@ -558,6 +685,53 @@ BicycleCost::BicycleCost(const Costing& costing)
   }
 
   use_hierarchy_limits = false;
+
+  // With a list of ferries there is nothing left to discourage at boarding: those that are not on it
+  // are closed, or the only way
+  if (restrict_ferries_) {
+    ferry_transition_cost_ = {costing_options.ferry_cost(), costing_options.ferry_cost()};
+    walk_to_ferries_ = !allowed_ferries_.empty();
+  }
+
+  // The riding profile replaces the stress model as soon as one of its options is given
+  has_profile_ = costing_options.has_use_main_roads_case() ||
+                 costing_options.has_use_unpaved_case() || costing_options.has_use_trails_case();
+  if (has_profile_) {
+    SetProfile(costing_options.has_use_main_roads_case() ? costing_options.use_main_roads()
+                                                         : kDefaultUseMainRoads,
+               costing_options.has_use_unpaved_case() ? costing_options.use_unpaved()
+                                                      : kDefaultUseUnpaved,
+               costing_options.has_use_trails_case() ? costing_options.use_trails()
+                                                     : kDefaultUseTrails);
+  }
+}
+
+// The stress model adds up small terms, so that a trail costs about as much as a road and the time
+// saved by cutting a hairpin decides. A profile multiplies instead, and what kind of way this is
+// decides. All combinations are computed here, an edge only looks its factor up.
+void BicycleCost::SetProfile(const float use_main_roads,
+                             const float use_unpaved,
+                             const float use_trails) {
+  auto mix = [](float at_zero, float at_one, float t) { return at_zero + (at_one - at_zero) * t; };
+
+  const float unpaved = use_unpaved < 0.5f ? mix(kMaxUnpavedFactor, 1.0f, use_unpaved * 2.0f) : 1.0f;
+  const float paved =
+      use_unpaved > 0.5f ? mix(1.0f, kMaxPavedFactor, use_unpaved * 2.0f - 1.0f) : 1.0f;
+  const float trail = mix(kMaxTrailFactor, kMinTrailFactor, use_trails);
+
+  for (uint32_t c = 0; c < kProfileClasses; ++c) {
+    const float road = mix(kQuietRoadsClassFactor[c], kMainRoadsClassFactor[c], use_main_roads);
+    // whether a rough or unpaved way is a big road says nothing about how pleasant it is
+    profile_factor_[kProfileRoad][c] = {road * paved, std::max(road, unpaved),
+                                        std::max({road, unpaved, trail})};
+    const float cycleway = mix(kQuietRoadsCyclewayFactor, kMainRoadsCyclewayFactor, use_main_roads);
+    profile_factor_[kProfileCycleway][c] = {cycleway * paved, std::max(cycleway, unpaved),
+                                            std::max({cycleway, unpaved, trail})};
+    // a track is what someone looking for unpaved wants, whatever its class
+    profile_factor_[kProfileTrack][c] = {road * paved, unpaved, std::max(unpaved, trail)};
+    profile_factor_[kProfileTrail][c] = {std::max(road * paved, trail), std::max(unpaved, trail),
+                                         std::max(unpaved, trail) * 2.0f};
+  }
 }
 
 // Check if access is allowed on the specified edge.
@@ -578,7 +752,7 @@ bool BicycleCost::Allowed(const baldr::DirectedEdge* edge,
   // Check bicycle access and turn restrictions. Bicycles should obey
   // vehicular turn restrictions. Allow Uturns at dead ends only.
   // Skip impassable edges and shortcut edges.
-  if (!IsAccessible(edge) || edge->is_shortcut() ||
+  if (!IsAccessible(edge) || FerryClosed(edge, tile) || edge->is_shortcut() ||
       (!pred.deadend() && pred.opp_local_idx() == edge->localedgeidx() &&
        pred.mode() == TravelMode::kBicycle) ||
       (!ignore_turn_restrictions_ && (pred.restrictions() & (1 << edge->localedgeidx()))) ||
@@ -623,7 +797,7 @@ bool BicycleCost::AllowedReverse(const baldr::DirectedEdge* edge,
 
   // Check access, U-turn (allow at dead-ends), and simple turn restriction.
   // Do not allow transit connection edges.
-  if (!IsAccessible(opp_edge) || opp_edge->is_shortcut() ||
+  if (!IsAccessible(opp_edge) || FerryClosed(opp_edge, tile) || opp_edge->is_shortcut() ||
       opp_edge->use() == Use::kTransitConnection || opp_edge->use() == Use::kEgressConnection ||
       opp_edge->use() == Use::kPlatformConnection ||
       (!pred.deadend() && pred.opp_local_idx() == edge->localedgeidx() &&
@@ -648,7 +822,7 @@ bool BicycleCost::AllowedReverse(const baldr::DirectedEdge* edge,
 // (in seconds) to traverse the edge.
 Cost BicycleCost::EdgeCost(const baldr::DirectedEdge* edge,
                            const baldr::GraphId& edgeid,
-                           const graph_tile_ptr&,
+                           const graph_tile_ptr& tile,
                            const baldr::TimeInfo&,
                            uint8_t&) const {
   // Stairs/steps - high cost (travel speed = 1kph) so they are generally avoided.
@@ -657,12 +831,28 @@ Cost BicycleCost::EdgeCost(const baldr::DirectedEdge* edge,
     return {shortest_ ? edge->length() : sec * steps_factor_, sec};
   }
 
+  // Only reached on the way to a listed ferry
+  if (walk_to_ferries_ && IsWalkOnly(edge)) {
+    const float sec = edge->length() * kSpeedFactor[kWalkSpeed];
+    return {shortest_ ? edge->length() : sec * kWalkFactor, sec};
+  }
+
   // Ferries are a special case - they use the ferry speed (stored on the edge)
   if (edge->use() == Use::kFerry) {
     // Compute elapsed time based on speed. Modulate cost with weighting factors.
     assert(edge->speed() < kSpeedFactor.size());
     float sec = (edge->length() * kSpeedFactor[edge->speed()]);
-    return {shortest_ ? edge->length() : sec * ferry_factor_, sec};
+    // A listed ferry is a choice already made, it costs its time and nothing more
+    const float factor = restrict_ferries_ && IsListedFerry(edge, tile) ? 1.0f : ferry_factor_;
+    return {shortest_ ? edge->length() : sec * factor, sec};
+  }
+
+  if (has_profile_) {
+    const uint32_t bike_speed = BikeSpeed(edge);
+    const float sec = edge->length() * kSpeedFactor[bike_speed];
+    const float factor = (ProfileFactor(edge) + grade_penalty[edge->weighted_grade()]) *
+                         static_cast<float>(EdgeFactor(edgeid));
+    return {shortest_ ? edge->length() : sec * factor, sec};
   }
 
   // Represents how stressful a roadway is without looking at grade or cycle accommodations
@@ -732,16 +922,7 @@ Cost BicycleCost::EdgeCost(const baldr::DirectedEdge* edge,
                                               static_cast<uint32_t>(minimal_surface_penalized_)];
   }
 
-  // Compute bicycle speed. If you have to dismount on the edge then set speed to an average
-  // walking speed. Otherwise, set speed based on surface factor and grade. Lower bike speed
-  // for rougher surfaces (amount depends on on the bicycle type). Weighted grade (relative
-  // measure of elevation change along the edge) modulates speed based on elevation changes.
-  uint32_t bike_speed =
-      edge->dismount() ? kDismountSpeed
-                       : static_cast<uint32_t>(
-                             (speed_ * surface_speed_factor_[static_cast<uint32_t>(edge->surface())] *
-                              kGradeBasedSpeedFactor[edge->weighted_grade()]) +
-                             0.5f);
+  uint32_t bike_speed = BikeSpeed(edge);
 
   factor *= EdgeFactor(edgeid);
 
@@ -797,6 +978,13 @@ Cost BicycleCost::TransitionCost(const baldr::DirectedEdge* edge,
 
     // Transition time = stopimpact * turncost
     seconds += stopimpact * turn_cost;
+  }
+
+  // A profile prices the kind of way on the edges only: joining a main road is not a penalty
+  if (has_profile_) {
+    c.cost += shortest_ ? 0.0f : seconds * (turn_stress + 1.0f);
+    c.secs += seconds;
+    return c;
   }
 
   // Reduce stress by road class factor the closer use_roads_ is to 0
@@ -880,6 +1068,13 @@ Cost BicycleCost::TransitionCostReverse(const uint32_t idx,
     seconds += stopimpact * turn_cost;
   }
 
+  // A profile prices the kind of way on the edges only: joining a main road is not a penalty
+  if (has_profile_) {
+    c.cost += shortest_ ? 0.0f : seconds * (turn_stress + 1.0f);
+    c.secs += seconds;
+    return c;
+  }
+
   // Reduce stress by road class factor the closer use_roads_ is to 0
   turn_stress *= (class_factor * avoid_roads_) + use_roads_ + 1.0f;
 
@@ -918,6 +1113,24 @@ void ParseBicycleCostOptions(const rapidjson::Document& doc,
   JSON_PBF_RANGED_DEFAULT(co, kAvoidBadSurfacesRange, json, "/avoid_bad_surfaces", avoid_bad_surfaces,
                           warnings);
   JSON_PBF_RANGED_DEFAULT(co, kStepsFactorRange, json, "/steps_factor", steps_factor, warnings);
+  // No default here: giving one of these is what turns the riding profile on
+  if (co->has_use_main_roads_case() || rapidjson::get_child_optional(json, "/use_main_roads"))
+    JSON_PBF_RANGED_DEFAULT(co, kUseMainRoadsRange, json, "/use_main_roads", use_main_roads,
+                            warnings);
+  if (co->has_use_unpaved_case() || rapidjson::get_child_optional(json, "/use_unpaved"))
+    JSON_PBF_RANGED_DEFAULT(co, kUseUnpavedRange, json, "/use_unpaved", use_unpaved, warnings);
+  if (co->has_use_trails_case() || rapidjson::get_child_optional(json, "/use_trails"))
+    JSON_PBF_RANGED_DEFAULT(co, kUseTrailsRange, json, "/use_trails", use_trails, warnings);
+  if (auto ferries = rapidjson::get_child_optional(json, "/allowed_ferries")) {
+    auto* allowed = co->mutable_allowed_ferries();
+    allowed->clear_way_ids();
+    if (ferries->IsArray()) {
+      for (const auto& way_id : ferries->GetArray()) {
+        if (way_id.IsUint64())
+          allowed->add_way_ids(way_id.GetUint64());
+      }
+    }
+  }
   JSON_PBF_DEFAULT(co, kDefaultBicycleType, json, "/bicycle_type", transport_type);
 
   // convert string to enum, set ranges and defaults based on enum
