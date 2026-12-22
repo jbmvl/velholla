@@ -10,6 +10,8 @@
    * ADDED: `elevation_smoothing` request option for `/route`
    * ADDED: `zones` request option, areas that are closed or cost more
    * ADDED: `use_bike_network` and `max_slope` bicycle costing options
+   * ADDED: `valhalla_build_extract --move`, deletes each tile once it is in the archive
+   * CHANGED: a full `valhalla_build_tiles` run frees its largest temporary files as soon as they are not needed
    * ADDED: `mjolnir.data_processing.ferry_terminal_link_distance`, links ferry terminals that no way reaches
 
 ## Release Date: 2026-11-16 Valhalla 3.9.3

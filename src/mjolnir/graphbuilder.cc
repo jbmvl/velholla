@@ -1437,7 +1437,7 @@ void BuildTileSet(const std::string& ways_file,
 void BuildLocalTiles(const unsigned int thread_count,
                      const OSMData& osmdata,
                      const std::string& ways_file,
-                     const std::string& way_nodes_file,
+                     const std::unordered_map<uint64_t, uint32_t>& ferry_speeds,
                      const std::string& edge_shapes_file,
                      const std::string& edge_node_ids_file,
                      const std::string& nodes_file,
@@ -1453,8 +1453,6 @@ void BuildLocalTiles(const unsigned int thread_count,
   auto tz = DateTime::get_tz_db().from_index(DateTime::get_tz_db().to_index("America/New_York"));
   uint32_t tile_creation_date =
       DateTime::days_from_pivot_date(DateTime::get_formatted_date(DateTime::iso_date_time(tz)));
-
-  const auto ferry_speeds = ComputeFerrySpeeds(ways_file, way_nodes_file);
 
   LOG_INFO("Building " + std::to_string(tiles.size()) + " tiles with " +
            std::to_string(thread_count) + " threads...");
@@ -1556,7 +1554,8 @@ void GraphBuilder::Build(const boost::property_tree::ptree& pt,
                          const std::string& complex_from_restriction_file,
                          const std::string& complex_to_restriction_file,
                          const std::string& linguistic_node_file,
-                         const std::map<GraphId, size_t>& tiles) {
+                         const std::map<GraphId, size_t>& tiles,
+                         bool drop_way_nodes) {
   SCOPED_TIMER();
 
   const uint32_t concurrency =
@@ -1564,6 +1563,11 @@ void GraphBuilder::Build(const boost::property_tree::ptree& pt,
   const bool keep_node_ids = pt.get<bool>("mjolnir.keep_all_osm_node_ids", false) ||
                              pt.get<bool>("mjolnir.keep_osm_node_ids", false);
   BuildEdgeShapes(way_nodes_file, edge_shapes_file, edge_node_ids_file, keep_node_ids, concurrency);
+  const auto ferry_speeds = ComputeFerrySpeeds(ways_file, way_nodes_file);
+  // the largest temporary file, free its space before the tiles are written
+  if (drop_way_nodes) {
+    std::filesystem::remove(way_nodes_file);
+  }
 
   // Reclassify links (ramps). Cannot do this when building tiles since the
   // edge list needs to be modified. ReclassifyLinks also infers turn channels
@@ -1594,7 +1598,7 @@ void GraphBuilder::Build(const boost::property_tree::ptree& pt,
 
   auto tile_dir = pt.get<std::string>("mjolnir.tile_dir");
 
-  BuildLocalTiles(threads, osmdata, ways_file, way_nodes_file, edge_shapes_file, edge_node_ids_file,
+  BuildLocalTiles(threads, osmdata, ways_file, ferry_speeds, edge_shapes_file, edge_node_ids_file,
                   nodes_file, edges_file, complex_from_restriction_file, complex_to_restriction_file,
                   linguistic_node_file, tiles, tile_dir, stats, pt);
   stats.LogStatistics();

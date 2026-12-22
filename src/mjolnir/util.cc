@@ -823,11 +823,22 @@ bool build_tile_set(const boost::property_tree::ptree& original_config,
       }
     }
 
+    // No later stage reads the way, node and edge files, by far the largest ones. Only a build that
+    // goes all the way drops them early: one stopped before may be resumed from an earlier stage.
+    const bool drop_early = end_stage == BuildStage::kCleanup;
+
     // Build the graph using the OSMNodes and OSMWays from the parser
     GraphBuilder::Build(config, osm_data, ways_bin, way_nodes_bin, nodes_bin, edges_bin,
                         edge_shapes_bin, edge_node_ids_bin, cr_from_bin, cr_to_bin,
-                        linguistic_node_bin, tiles);
+                        linguistic_node_bin, tiles, drop_early);
     log_stage(BuildStage::kBuild);
+
+    if (drop_early) {
+      for (const auto& file :
+           {ways_bin, way_nodes_bin, edge_shapes_bin, edge_node_ids_bin, nodes_bin, edges_bin}) {
+        remove_temp_file(file);
+      }
+    }
   }
 
   // Enhance the local level of the graph. This adds information to the local

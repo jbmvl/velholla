@@ -206,6 +206,22 @@ public:
     map(new_file_name, new_count, advice, true /* readonly */);
   }
 
+  // Give the disk blocks of [begin, end) back to the file system, the elements read as zero after.
+  // Only whole pages are released. Best effort: file systems without holes just keep the blocks.
+  void release(size_t begin, size_t end) {
+#ifdef MADV_REMOVE
+    const size_t page = sysconf(_SC_PAGESIZE);
+    const size_t from = (begin * sizeof(T) + page - 1) / page * page;
+    const size_t to = end * sizeof(T) / page * page;
+    if (from < to) {
+      madvise(static_cast<char*>(ptr) + from, to - from, MADV_REMOVE);
+    }
+#else
+    (void)begin;
+    (void)end;
+#endif
+  }
+
   // drop the map
   void unmap() {
     // has to be something to unmap
@@ -415,12 +431,16 @@ public:
       // partitions are disjoint by value so each merges and writes its range without locking
       auto merge_partition = [&](size_t k) {
         std::vector<size_t> cursors(chunk_count);
+        // merged elements are never read again: hand their blocks back as the output grows, so that
+        // sorting does not need the disk space of a second copy
+        constexpr size_t kReleaseCount = std::max<size_t>(1, 8 * 1024 * 1024 / sizeof(T));
+        std::vector<size_t> released(chunk_count);
         // min-heap of chunk indexes ordered by each chunk's current front element
         auto cmp = [&](size_t a, size_t b) { return predicate(data[cursors[b]], data[cursors[a]]); };
         std::vector<size_t> heap;
         heap.reserve(chunk_count);
         for (size_t chunk = 0; chunk < chunk_count; ++chunk) {
-          cursors[chunk] = boundaries[chunk][k];
+          cursors[chunk] = released[chunk] = boundaries[chunk][k];
           if (cursors[chunk] < boundaries[chunk][k + 1]) {
             heap.push_back(chunk);
           }
@@ -432,10 +452,15 @@ public:
           std::pop_heap(heap.begin(), heap.end(), cmp);
           const size_t chunk = heap.back();
           *out++ = data[cursors[chunk]];
-          if (++cursors[chunk] < boundaries[chunk][k + 1]) {
-            std::push_heap(heap.begin(), heap.end(), cmp);
-          } else {
+          const bool exhausted = ++cursors[chunk] == boundaries[chunk][k + 1];
+          if (exhausted || cursors[chunk] - released[chunk] >= kReleaseCount) {
+            memmap.release(released[chunk], cursors[chunk]);
+            released[chunk] = cursors[chunk];
+          }
+          if (exhausted) {
             heap.pop_back();
+          } else {
+            std::push_heap(heap.begin(), heap.end(), cmp);
           }
         }
       };

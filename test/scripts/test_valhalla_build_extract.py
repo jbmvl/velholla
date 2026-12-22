@@ -2,7 +2,9 @@ import ctypes
 from io import BytesIO
 import json
 from math import ceil, floor
+import shutil
 import tarfile
+import tempfile
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -147,6 +149,21 @@ class TestBuildExtract(unittest.TestCase):
 
         gj_fp.unlink()
         gj_dir.rmdir()
+
+    def test_move_tiles(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tiles, extract = Path(tmp, "tiles"), Path(tmp, "tiles.tar")
+            shutil.copytree(TILE_PATH, tiles)
+            resolver = TileResolver(tiles)
+            resolver.matched_paths = resolver.normalized_tile_paths
+            expected = {str(p): tiles.joinpath(p).read_bytes() for p in resolver.matched_paths}
+            with self.assertRaises(SystemExit):
+                valhalla_build_extract.create_extracts({}, False, resolver, extract, True)
+
+            self.assertListEqual(list(tiles.rglob("*.gph")), [])
+            with tarfile.open(extract) as tar:
+                for name, content in expected.items():
+                    self.assertEqual(tar.extractfile(name).read(), content)
 
     def test_create_extracts(self):
         config = {"mjolnir": {"tile_dir": str(TILE_PATH), "tile_extract": str(EXTRACT_PATH),

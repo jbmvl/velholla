@@ -44,6 +44,14 @@ The options are described in the [route API reference](docs/docs/api/route/api-r
 
 A Docker image (amd64) is built from the `bike` branch: `ghcr.io/jbmvl/velholla:bike`. The programs inside keep their `valhalla_*` names.
 
+### Building a graph with less disk
+
+```
+scripts/bike_bench/build_graph.sh config.json region.osm.pbf --drop-input
+```
+
+The script keeps only the OSM data the graph needs, frees each temporary file after its last use, and moves the tiles into the archive instead of copying them. On a part of the Alps (412 MB of OSM data), the peak goes from 2.2 GB to 1.2 GB. It needs [osmium-tool](https://osmcode.org/osmium-tool/). `--drop-input` deletes the OSM file once it is filtered.
+
 The rest of this page is the README of Valhalla.
 
 ---

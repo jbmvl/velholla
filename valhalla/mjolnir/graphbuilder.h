@@ -50,7 +50,8 @@ public:
                     const std::string& complex_from_restriction_file,
                     const std::string& complex_to_restriction_file,
                     const std::string& linguistic_node_file,
-                    const std::map<baldr::GraphId, size_t>& tiles);
+                    const std::map<baldr::GraphId, size_t>& tiles,
+                    bool drop_way_nodes = false);
 
   static std::map<baldr::GraphId, size_t> BuildEdges(const boost::property_tree::ptree& conf,
                                                      const std::string& ways_file,

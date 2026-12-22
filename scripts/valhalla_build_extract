@@ -86,9 +86,11 @@ class TileResolver:
         if self._tar_obj:
             self._tar_obj.close()
 
-    def add_to_tar(self, tar: tarfile.TarFile):
+    def add_to_tar(self, tar: tarfile.TarFile, move: bool = False):
         """
         Adds the self.matched_paths to the passed tar file.
+
+        :param move: delete each tile of a tile directory once it is in the tar file.
         """
         # deduplicate the list (geojson variant might've added dups)
         # since 3.7 python dicts are insertion-ordered, so order is preserved
@@ -100,7 +102,10 @@ class TileResolver:
                 tar_member = self._tar_obj.getmember(normalized_path)
                 tar.addfile(tar_member, self._tar_obj.extractfile(tar_member.name))
             else:
-                tar.add(str(self.path.joinpath(normalized_path)), arcname=normalized_path)
+                tile_path = self.path.joinpath(normalized_path)
+                tar.add(str(tile_path), arcname=normalized_path)
+                if move:
+                    tile_path.unlink()
                 tar_member = tar.getmember(normalized_path)
 
 
@@ -132,6 +137,13 @@ parser.add_argument(
     "-t",
     "--with-traffic",
     help="Flag to add a traffic.tar skeleton",
+    action="store_true",
+    default=False,
+)
+parser.add_argument(
+    "--move",
+    help="Delete each tile from mjolnir.tile_dir once it is in the extract, so both never sit on disk "
+    "in full. If interrupted, the tiles have to be built again.",
     action="store_true",
     default=False,
 )
@@ -391,7 +403,13 @@ def write_index_to_tar(tar_fp_: Path):
             tar.write(struct.pack(INDEX_BIN_FORMAT, *entry))
 
 
-def create_extracts(config_: dict, do_traffic: bool, tile_resolver_: TileResolver, extract_fp: Path):
+def create_extracts(
+    config_: dict,
+    do_traffic: bool,
+    tile_resolver_: TileResolver,
+    extract_fp: Path,
+    move: bool = False,
+):
     """Actually creates the tar ball. Break out of main function for testability."""
     tiles_count = len(tile_resolver_.matched_paths)
     if not tiles_count:
@@ -408,7 +426,7 @@ def create_extracts(config_: dict, do_traffic: bool, tile_resolver_: TileResolve
     extract_fp.parent.mkdir(parents=True, exist_ok=True)
     with tarfile.open(extract_fp, "w") as tar:
         tar.addfile(get_tar_info(INDEX_FILE, index_size), index_fd)
-        tile_resolver_.add_to_tar(tar)
+        tile_resolver_.add_to_tar(tar, move)
 
     write_index_to_tar(extract_fp)
 
@@ -547,7 +565,7 @@ def main():
     else:
         tile_resolver.matched_paths = tile_resolver.normalized_tile_paths
 
-    create_extracts(config, args.with_traffic, tile_resolver, tiles_extract_out)
+    create_extracts(config, args.with_traffic, tile_resolver, tiles_extract_out, args.move)
 
 
 if __name__ == "__main__":
