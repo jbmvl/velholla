@@ -118,9 +118,3 @@ mkdocs serve -f docs/mkdocs.yml
 ```
 
 The site is then available at `http://localhost:8000`. Run `mkdocs build --strict` to catch broken links and invalid navigation before pushing.
-
-### Publishing
-
-Documentation is published to GitHub pages [via GitHub Actions](https://squidfunk.github.io/mkdocs-material/publishing-your-site/#with-github-actions) on every push to `master` branch.
-
-See `.github/workflows/gh-pages.yml` file for more info.
