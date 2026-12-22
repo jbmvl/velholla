@@ -119,6 +119,7 @@ protected:
   float max_distance_disable_hierarchy_culling;
   double min_linear_cost_factor;
   uint64_t max_linear_cost_edges;
+  uint64_t max_zone_edges;
   std::unordered_set<baldr::GraphId> bbox_intersection_;
 
   // for /tile requests

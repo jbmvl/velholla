@@ -154,3 +154,77 @@ TEST_F(AllowedFerries, NeverStartsOnAFerry) {
   doc.Parse(json.c_str());
   EXPECT_FALSE(doc["trip"]["legs"][0].HasMember("ferries"));
 }
+
+// The ferry ends at two terminal nodes on no other way, Q even closed to bicycles.
+TEST(AllowedFerriesQuay, LinksLoneTerminals) {
+  const std::string ascii_map = R"(
+    M---N---Z        R---S
+    |       |            |
+    |       |  Q       W |
+    |       |            |
+    T--------------------U
+  )";
+  const gurka::ways ways = {
+      {"MNZ", {{"highway", "secondary"}}}, {"MT", {{"highway", "secondary"}}},
+      {"TU", {{"highway", "secondary"}}},  {"US", {{"highway", "secondary"}}},
+      {"RS", {{"highway", "secondary"}}},  {"QW", {{"route", "ferry"}, {"osm_id", "301"}}},
+  };
+  const gurka::nodes nodes = {{"Q", {{"amenity", "ferry_terminal"}, {"bicycle", "no"}}}};
+  auto layout = gurka::detail::map_to_coordinates(ascii_map, 20);
+  for (const auto* node : {"T", "U"}) {
+    layout[node].set_y(layout[node].lat() - 0.1);
+  }
+  const auto ferries = [&](const std::string& distance) {
+    auto map =
+        gurka::buildtiles(layout, ways, nodes, {}, VALHALLA_BUILD_DIR "test/data/ferry_terminals",
+                          {{"mjolnir.data_processing.ferry_terminal_link_distance", distance}});
+    std::string json;
+    const std::string request =
+        R"({"costing":"bicycle","edge_attributes":true,"locations":[{"lat":)" +
+        std::to_string(map.nodes.at("M").lat()) + R"(,"lon":)" +
+        std::to_string(map.nodes.at("M").lng()) + R"(},{"lat":)" +
+        std::to_string(map.nodes.at("S").lat()) + R"(,"lon":)" +
+        std::to_string(map.nodes.at("S").lng()) +
+        R"(}],"costing_options":{"bicycle":{"allowed_ferries":[301]}}})";
+    gurka::do_action(Options::route, map, request, {}, &json);
+    rapidjson::Document doc;
+    doc.Parse(json.c_str());
+    return doc["trip"]["legs"][0].HasMember("ferries");
+  };
+  EXPECT_FALSE(ferries("0"));
+  EXPECT_FALSE(ferries("20"));
+  EXPECT_TRUE(ferries("150"));
+}
+
+// The nearest way to L is a quay that has no other link than the ferries
+TEST(AllowedFerriesQuay, ClosedFerriesDoNotConnect) {
+  const std::string ascii_map = R"(
+    A---B---C--------Q
+        |            P L
+        |
+        D---E---F---G
+  )";
+  const gurka::ways ways = {
+      {"ABC", {{"highway", "secondary"}}},
+      {"BD", {{"highway", "secondary"}}},
+      {"DEFG", {{"highway", "secondary"}}},
+      {"CQ", {{"route", "ferry"}, {"bicycle", "yes"}, {"osm_id", "401"}}},
+      {"QP", {{"highway", "path"}, {"bicycle", "yes"}}},
+  };
+  const auto layout = gurka::detail::map_to_coordinates(ascii_map, 20);
+  auto map = gurka::buildtiles(layout, ways, {}, {}, VALHALLA_BUILD_DIR "test/data/ferry_quay",
+                               {{"loki.service_defaults.minimum_reachability", "4"}});
+  const auto last_way = [&](const std::string& ferries) {
+    const auto& a = map.nodes.at("A");
+    const auto& l = map.nodes.at("L");
+    const std::string request =
+        R"({"costing":"bicycle","locations":[{"lat":)" + std::to_string(a.lat()) + R"(,"lon":)" +
+        std::to_string(a.lng()) + R"(},{"lat":)" + std::to_string(l.lat()) + R"(,"lon":)" +
+        std::to_string(l.lng()) + R"(}],"costing_options":{"bicycle":{"allowed_ferries":[)" +
+        ferries + "]}}}";
+    const auto api = gurka::do_action(Options::route, map, request);
+    return gurka::detail::get_paths(api).front().back();
+  };
+  EXPECT_EQ(last_way("401"), "QP");
+  EXPECT_EQ(last_way("999"), "DEFG");
+}

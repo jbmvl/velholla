@@ -17,6 +17,7 @@
 #include <boost/property_tree/ptree.hpp>
 #include <cpp-statsd-client/StatsdClient.hpp>
 
+#include <cmath>
 #include <sstream>
 
 using namespace valhalla;
@@ -181,6 +182,71 @@ void parse_ring(ring_pbf_t* ring, const rapidjson::Value& coord_array) {
     auto* ll = ring->add_coords();
     ll->set_lng(lon);
     ll->set_lat(lat);
+  }
+}
+
+// Zones are GeoJSON features: a Polygon, or a Point or LineString with a `radius` property
+void parse_zones(const rapidjson::Value& zones, Options& options) {
+  options.clear_zones();
+  const auto* features = zones.IsObject() ? rapidjson::Pointer("/features").Get(zones) : &zones;
+  if (!features || !features->IsArray()) {
+    throw valhalla_exception_t{178, "expected an array of GeoJSON features or a FeatureCollection"};
+  }
+  for (const auto& feature : features->GetArray()) {
+    const auto type = rapidjson::get_optional<std::string>(feature, "/geometry/type");
+    const auto coords = rapidjson::get_child_optional(feature, "/geometry/coordinates");
+    if (!type || !coords || !coords->IsArray() || coords->Empty()) {
+      throw valhalla_exception_t{178, "a zone needs a geometry"};
+    }
+    auto* zone = options.add_zones();
+
+    const auto add_point = [](const rapidjson::Value& point, Ring* line) {
+      if (!point.IsArray() || point.Size() < 2 || !point[0].IsNumber() || !point[1].IsNumber() ||
+          std::abs(point[0].GetDouble()) > 180 || std::abs(point[1].GetDouble()) > 90) {
+        throw valhalla_exception_t{178, "coordinates must be [lon, lat] arrays"};
+      }
+      auto* ll = line->add_coords();
+      ll->set_lng(point[0].GetDouble());
+      ll->set_lat(point[1].GetDouble());
+    };
+    const auto add_line = [&](const rapidjson::Value& points, int min_size) {
+      auto* line = zone->add_lines();
+      if (points.IsArray()) {
+        for (const auto& point : points.GetArray()) {
+          add_point(point, line);
+        }
+      }
+      if (line->coords_size() < min_size) {
+        throw valhalla_exception_t{178, "not enough coordinates"};
+      }
+    };
+
+    if (*type == "Polygon") {
+      zone->set_polygon(true);
+      for (const auto& ring : coords->GetArray()) {
+        add_line(ring, 3);
+      }
+    } else if (*type == "LineString") {
+      add_line(*coords, 2);
+    } else if (*type == "Point") {
+      add_point(*coords, zone->add_lines());
+    } else {
+      throw valhalla_exception_t{178, "a zone is a Polygon, a LineString or a Point"};
+    }
+
+    if (!zone->polygon()) {
+      const auto radius = rapidjson::get_optional<double>(feature, "/properties/radius");
+      if (!radius || !(*radius > 0)) {
+        throw valhalla_exception_t{178, "a Point or a LineString needs a radius above 0"};
+      }
+      zone->set_radius(*radius);
+    }
+    if (const auto* factor = rapidjson::Pointer("/properties/factor").Get(feature)) {
+      if (!factor->IsNumber() || factor->GetDouble() < 1) {
+        throw valhalla_exception_t{178, "the factor of a zone is a number from 1 up"};
+      }
+      zone->set_factor(factor->GetDouble());
+    }
   }
 }
 
@@ -1201,6 +1267,11 @@ void from_json(rapidjson::Document& doc, Options::Action action, Api& api) {
         options.exclude_levels_size() != options.exclude_polygons_size())
       throw std::runtime_error(
           "Expected number of exclude levels and number of exclude polygons to be equal");
+  }
+
+  // areas to stay out of
+  if (auto zones = rapidjson::get_child_optional(doc, "/zones")) {
+    parse_zones(*zones, options);
   }
 
   // does the user want to apply custom costs to linear features?

@@ -1147,6 +1147,19 @@ components:
               description: >
                 Riding profile. Willingness to take footpaths, bridleways, mountain bike trails and anything too rough to ride. 0 avoids them even at the price of a long 
                 detour, 1 almost ignores that they are trails. They are never forbidden, some places have no other access. See `use_main_roads`.
+            use_bike_network:
+              type: number
+              minimum: 0
+              maximum: 1
+              default: 0
+              description: Preference for the signed bicycle routes. With 1, a road that is on none of them costs twice as much.
+            max_slope:
+              type: number
+              minimum: 0
+              maximum: 100
+              default: 100
+              description: >
+                The steepest slope, in percent, the rider wants to go up or down. Steeper roads are not forbidden, each percent above the limit adds half of the cost of the road.
             allowed_ferries:
               type: array
               items:
@@ -1688,6 +1701,24 @@ components:
                             description: >
                               Building/indoor levels to exclude within this polygon.
                               When omitted, all edges intersecting the polygon are excluded.
+        zones:
+          description: >
+            Areas to stay out of, as GeoJSON features: a Polygon, or a Point or LineString with a `radius` in meters. A zone without a `factor` is closed, otherwise the
+            part of a road that lies in it costs `factor` times more. A location in a closed zone can still be reached.
+          oneOf:
+            - type: array
+              items:
+                $ref: '#/components/schemas/Zone'
+            - type: object
+              description: GeoJSON FeatureCollection.
+              properties:
+                type:
+                  type: string
+                  enum: [FeatureCollection]
+                features:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/Zone'
         linear_cost_factors:
           type: array
           items:
@@ -1697,6 +1728,27 @@ components:
             `"factor"` property or a plain object with a "shape" key, whose value needs to be an encoded polyline (with 6 digit precision), and a "factor" key whose value 
             needs to be float. Valhalla will perform an edge walk (see the map matching documentation for more info) to match the geometry onto edges and use those 
             factors in costing. Edges with factors larger than 1 will be increasingly avoided, while edges with factors smaller than 1 increasingly favored.
+
+    Zone:
+      type: object
+      required: [geometry]
+      properties:
+        type:
+          type: string
+          enum: [Feature]
+        geometry:
+          type: object
+          description: GeoJSON Polygon, LineString or Point geometry.
+        properties:
+          type: object
+          properties:
+            radius:
+              type: number
+              description: Meters around a Point or a LineString. Required for these two.
+            factor:
+              type: number
+              minimum: 1
+              description: How many times more the zone costs. The zone is closed when omitted.
 
     # -------------------------------------------------------------------------
     # Per-endpoint request schemas

@@ -37,6 +37,7 @@ set(sources
   edgeinfobuilder.cc
   elevationbuilder.cc
   ferry_connections.cc
+  ferry_terminals.cc
   graphbuilder.cc
   graphenhancer.cc
   graphfilter.cc

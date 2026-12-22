@@ -1,12 +1,16 @@
 ## UNRELEASED
 * **Removed**
 * **Bug Fix**
+   * FIXED: `linear_cost_factors` on a part of an edge no longer count for more than the traversed part
 * **Enhancement**
    * ADDED: bicycle riding profile options `use_main_roads`, `use_unpaved` and `use_trails`
    * ADDED: `edge_attributes` request option for `/route`, and `elevation_gain`/`elevation_loss` in the leg summary
    * ADDED: `allowed_ferries` bicycle costing option, and `ferries` in the legs of `/route` with `edge_attributes`
    * ADDED: Terrarium WebP tiles as an elevation source, `additional_data.elevation_terrarium`
    * ADDED: `elevation_smoothing` request option for `/route`
+   * ADDED: `zones` request option, areas that are closed or cost more
+   * ADDED: `use_bike_network` and `max_slope` bicycle costing options
+   * ADDED: `mjolnir.data_processing.ferry_terminal_link_distance`, links ferry terminals that no way reaches
 
 ## Release Date: 2026-11-16 Valhalla 3.9.3
 * **Removed**

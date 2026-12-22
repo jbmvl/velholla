@@ -181,6 +181,7 @@ config = {
             "use_rest_area": False,
             "scan_tar": False,
             "build_bounding_circles": True,
+            "ferry_terminal_link_distance": 0,
         },
     },
     "additional_data": {
@@ -423,6 +424,7 @@ config = {
         "max_exclude_polygons_vertices": 100,
         "min_linear_cost_factor": 1,
         "max_linear_cost_edges": 50000,
+        "max_zone_edges": 200000,
         "max_distance_disable_hierarchy_culling": 0,
         "hierarchy_limits": {
             "allow_modification": False,
@@ -526,6 +528,7 @@ help_text = {
             "use_rest_area": "bool indicating whether or not to use the rest/service area tag on the ways",
             "scan_tar": "bool indicating whether or not to pre-scan the tar ball(s) when loading an extract with an index file, to warm up the OS page cache.",
             "build_bounding_circles": "bool indicating whether to store 32-bit bounding circles for edges analogous to the edge bins inside level 2 graph tiles. This option is currently disabled.",
+            "ferry_terminal_link_distance": "Distance in meters within which the ends of ferries that no way reaches are linked to the nearest walkable way with a footway. 0 leaves them unreachable",
         },
     },
     "additional_data": {
@@ -779,6 +782,7 @@ help_text = {
         "max_exclude_polygons_vertices": "Maximum total number of vertices across all exclude_polygons",
         "min_linear_cost_factor": "Minimum allowed factor admissible for linear feature cost factors. Beware: low values approaching zero will render the A* heuristic unusable",
         "max_linear_cost_edges": "Maximum total number of linear cost edges",
+        "max_zone_edges": "Maximum total number of edges the zones of a request may touch",
         "max_distance_disable_hierarchy_culling": "Maximum search distance allowed with hierarchy culling disabled",
         "hierarchy_limits": {
             "allow_modification": "Whether hierarchy limits can be modified via the request",

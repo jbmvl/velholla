@@ -8,6 +8,7 @@
 #include "mjolnir/areabuilder.h"
 #include "mjolnir/bssbuilder.h"
 #include "mjolnir/elevationbuilder.h"
+#include "mjolnir/ferry_terminals.h"
 #include "mjolnir/graphbuilder.h"
 #include "mjolnir/graphenhancer.h"
 #include "mjolnir/graphfilter.h"
@@ -764,6 +765,12 @@ bool build_tile_set(const boost::property_tree::ptree& original_config,
     // are defined within the PBFParser class
     PBFGraphParser::ParseNodes(config.get_child("mjolnir"), input_files, way_nodes_bin, bss_nodes_bin,
                                linguistic_node_bin, osm_data);
+
+    const auto link_distance =
+        config.get<float>("mjolnir.data_processing.ferry_terminal_link_distance", 0.f);
+    if (link_distance > 0.f) {
+      LinkFerryTerminals(ways_bin, way_nodes_bin, link_distance, osm_data);
+    }
 
     // Write the OSMData to files if the end stage is less than enhancing
     if (end_stage <= BuildStage::kEnhance) {

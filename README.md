@@ -1,3 +1,53 @@
+# Velholla
+
+**Valhalla, for people who ride bikes.** *Vélo* is French for bicycle, *holla* is what you shout at the top of the pass.
+
+> [!IMPORTANT]
+> Velholla is a **modified, unofficial fork** of [Valhalla](https://github.com/valhalla/valhalla), based on release **3.9.3**. It is not affiliated with or endorsed by the Valhalla project. Please do not report problems met here to them. Nearly all of the code is the work of the [Valhalla contributors](AUTHORS), under the same [MIT License](COPYING).
+
+## What is different
+
+Everything below is optional: requests and configurations written for Valhalla 3.9.3 keep working, and the tile format is the same. One bug is also fixed: `linear_cost_factors` on a part of an edge no longer count for more than the part that is traversed.
+
+| | Option | What it does |
+| --- | --- | --- |
+| **Riding profiles** | `use_main_roads`, `use_unpaved`, `use_trails` | Say what you like to ride. With `use_trails` at 0, far fewer shortcuts down a hiking trail between two hairpins. |
+| **Zones** | `zones` | Close an area, or make it cost more: polygon, circle, or corridor along a line. |
+| **Ferries** | `allowed_ferries` | Name the ferries the route may board, the others are closed. Each leg lists its crossings. |
+| **Slopes and signed routes** | `max_slope`, `use_bike_network` | Avoid what is too steep, prefer the signed bicycle networks. |
+| **One call instead of three** | `edge_attributes` | `/route` also returns the ways it follows: surface, road class, timing, tunnels, bridges. |
+| **Cleaner elevation** | `elevation_smoothing` | Smoothed along the route, straight over bridges and through tunnels, with matching gain and loss. |
+| **Another elevation source** | `additional_data.elevation_terrarium` | Read Terrarium WebP tiles when building the graph. |
+| **Quays that connect** | `mjolnir.data_processing.ferry_terminal_link_distance` | Link the ferry terminals that OpenStreetMap leaves isolated. |
+
+It also searches long bicycle routes faster under a riding profile when ferries are closed.
+
+The options are described in the [route API reference](docs/docs/api/route/api-reference.md), the exact list of changes is in the [changelog](CHANGELOG.md) under *Unreleased*, and [this comparison](https://github.com/jbmvl/velholla/compare/3.9.3...bike) shows every modified line.
+
+```json
+{
+  "locations": [{ "lat": 45.188, "lon": 5.724 }, { "lat": 45.064, "lon": 6.032 }],
+  "costing": "bicycle",
+  "costing_options": {
+    "bicycle": { "use_main_roads": 0, "use_unpaved": 0, "use_trails": 0, "allowed_ferries": [] }
+  },
+  "zones": [
+    {
+      "type": "Feature",
+      "geometry": { "type": "Point", "coordinates": [5.834, 45.054] },
+      "properties": { "radius": 1000 }
+    }
+  ],
+  "edge_attributes": true
+}
+```
+
+A Docker image (amd64) is built from the `bike` branch: `ghcr.io/jbmvl/velholla:bike`. The programs inside keep their `valhalla_*` names.
+
+The rest of this page is the README of Valhalla.
+
+---
+
 
 
 

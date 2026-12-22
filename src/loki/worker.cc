@@ -3,6 +3,7 @@
 #include "loki/linear_cost_factors.h"
 #include "loki/polygon_search.h"
 #include "loki/search.h"
+#include "loki/zones.h"
 #include "midgard/logging.h"
 
 #include <boost/property_tree/ptree.hpp>
@@ -217,6 +218,13 @@ void loki_worker_t::parse_costing(Api& api, bool allow_none) {
     }
   }
 
+  if (options.zones_size()) {
+    const auto& costing = mode_costing[static_cast<size_t>(mode)];
+    add_zones(*reader, costing, options, max_zone_edges);
+    // so that locations are not snapped to a road that is closed
+    costing->SetCostFactorEdges(options.costings().at(options.costing_type()).options());
+  }
+
   resolve_linear_cost_factors(api);
 
   // If more alternates are requested than we support we cap it
@@ -369,7 +377,7 @@ loki_worker_t::loki_worker_t(const boost::property_tree::ptree& config,
         kv.first == "max_distance_disable_hierarchy_culling" || kv.first == "skadi" ||
         kv.first == "status" || kv.first == "tile" || kv.first == "allow_hard_exclusions" ||
         kv.first == "hierarchy_limits" || kv.first == "min_linear_cost_factor" ||
-        kv.first == "max_linear_cost_edges") {
+        kv.first == "max_linear_cost_edges" || kv.first == "max_zone_edges") {
       continue;
     }
     if (kv.first != "trace" && kv.first != "auto_pedestrian") {
@@ -448,6 +456,7 @@ loki_worker_t::loki_worker_t(const boost::property_tree::ptree& config,
   allow_hard_exclusions = config.get<bool>("service_limits.allow_hard_exclusions", false);
   min_linear_cost_factor = config.get<double>("service_limits.min_linear_cost_factor", 1.0);
   max_linear_cost_edges = config.get<uint64_t>("service_limits.max_linear_cost_edges", 50000);
+  max_zone_edges = config.get<uint64_t>("service_limits.max_zone_edges", 200000);
   mvt_cache_dir_ = config.get<std::string>("loki.service_defaults.mvt_cache_dir", "");
   if (!mvt_cache_dir_.empty() && !std::filesystem::exists(mvt_cache_dir_))
     std::filesystem::create_directory(mvt_cache_dir_);

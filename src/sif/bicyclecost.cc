@@ -206,8 +206,22 @@ constexpr float kMinTrailFactor = 1.2f;
 constexpr uint32_t kWalkSpeed = 4;
 constexpr float kWalkFactor = 4.0f;
 
+// How much worse a road off the signed bicycle networks gets with use_bike_network = 1
+constexpr float kMaxOffNetworkFactor = 2.0f;
+
+// max_slope: what each percent above the limit adds to the cost of an edge. The slopes of the graph
+// stop at 76 %, 100 is therefore no limit at all.
+constexpr float kOverSlopeFactor = 0.5f;
+constexpr float kNoMaxSlope = 100.0f;
+
 // Fastest speed assumed by the A* heuristic under a riding profile, relative to the cycling speed
 constexpr float kProfileMaxSpeedRatio = 1.25f;
+// Without any ferry to board, a long route never averages the cost of its best roads: these bounds
+// are what it gets at best, measured across the Alps. They explore several times less and the paths
+// found cost less than 1 % more.
+constexpr float kMainRoadsMaxSpeedRatio = 1.0f;
+constexpr float kQuietRoadsMaxSpeedRatio = 0.8f;
+constexpr float kUnpavedMaxSpeedRatio = 0.65f; // with quiet roads
 
 // Expressways that bicycles may legally use: more than one lane per direction and fast
 constexpr uint32_t kExpresswaySpeed = 90; // KPH
@@ -260,6 +274,8 @@ constexpr ranged_default_t<float> kStepsFactorRange{kMinFactor, kDefaultStepsFac
 constexpr ranged_default_t<float> kUseMainRoadsRange{0.0f, kDefaultUseMainRoads, 1.0f};
 constexpr ranged_default_t<float> kUseUnpavedRange{0.0f, kDefaultUseUnpaved, 1.0f};
 constexpr ranged_default_t<float> kUseTrailsRange{0.0f, kDefaultUseTrails, 1.0f};
+constexpr ranged_default_t<float> kUseBikeNetworkRange{0.0f, 0.0f, 1.0f};
+constexpr ranged_default_t<float> kMaxSlopeRange{0.0f, kNoMaxSlope, kNoMaxSlope};
 
 constexpr ranged_default_t<float> kBSSCostRange{0, kDefaultBssCost, kMaxPenalty};
 constexpr ranged_default_t<float> kBSSPenaltyRange{0, kDefaultBssPenalty, kMaxPenalty};
@@ -441,7 +457,7 @@ public:
   virtual float AStarCostFactor() const override {
     // Assume max speed of 2 * the average speed set for costing. The factors of a riding profile are
     // all >= 1, so a tighter bound explores far less and still finds the same paths in practice.
-    const float max_speed = (has_profile_ ? kProfileMaxSpeedRatio : 2.0f) * speed_;
+    const float max_speed = max_speed_ratio_ * speed_;
     return kSpeedFactor[static_cast<uint32_t>(max_speed)] * min_linear_cost_factor_;
   }
 
@@ -520,6 +536,20 @@ public:
   ProfileFactors profile_factor_[4][kProfileClasses];
 
   void SetProfile(const float use_main_roads, const float use_unpaved, const float use_trails);
+
+  // Fastest speed the A* heuristic assumes, relative to the cycling speed
+  float max_speed_ratio_{2.0f};
+
+  float off_network_factor_;
+  float max_slope_;
+
+  // What the rider asks for on top of the kind of way: signed routes, nothing too steep
+  float RideFactor(const baldr::DirectedEdge* edge) const {
+    float factor = edge->bike_network() ? 1.0f : off_network_factor_;
+    const float over =
+        static_cast<float>(std::max(edge->max_up_slope(), -edge->max_down_slope())) - max_slope_;
+    return over > 0.0f ? factor * (1.0f + over * kOverSlopeFactor) : factor;
+  }
 
   float ProfileFactor(const baldr::DirectedEdge* edge) const {
     ProfileKind kind = kProfileRoad;
@@ -693,6 +723,9 @@ BicycleCost::BicycleCost(const Costing& costing)
     walk_to_ferries_ = !allowed_ferries_.empty();
   }
 
+  off_network_factor_ = 1.0f + costing_options.use_bike_network() * (kMaxOffNetworkFactor - 1.0f);
+  max_slope_ = costing_options.has_max_slope_case() ? costing_options.max_slope() : kNoMaxSlope;
+
   // The riding profile replaces the stress model as soon as one of its options is given
   has_profile_ = costing_options.has_use_main_roads_case() ||
                  costing_options.has_use_unpaved_case() || costing_options.has_use_trails_case();
@@ -718,6 +751,13 @@ void BicycleCost::SetProfile(const float use_main_roads,
   const float paved =
       use_unpaved > 0.5f ? mix(1.0f, kMaxPavedFactor, use_unpaved * 2.0f - 1.0f) : 1.0f;
   const float trail = mix(kMaxTrailFactor, kMinTrailFactor, use_trails);
+
+  max_speed_ratio_ = kProfileMaxSpeedRatio;
+  if (restrict_ferries_ && allowed_ferries_.empty()) {
+    max_speed_ratio_ = mix(kQuietRoadsMaxSpeedRatio, kMainRoadsMaxSpeedRatio, use_main_roads) *
+                       mix(1.0f, kUnpavedMaxSpeedRatio / kQuietRoadsMaxSpeedRatio,
+                           std::clamp((use_unpaved - 0.5f) * 5.0f, 0.0f, 1.0f));
+  }
 
   for (uint32_t c = 0; c < kProfileClasses; ++c) {
     const float road = mix(kQuietRoadsClassFactor[c], kMainRoadsClassFactor[c], use_main_roads);
@@ -851,7 +891,7 @@ Cost BicycleCost::EdgeCost(const baldr::DirectedEdge* edge,
     const uint32_t bike_speed = BikeSpeed(edge);
     const float sec = edge->length() * kSpeedFactor[bike_speed];
     const float factor = (ProfileFactor(edge) + grade_penalty[edge->weighted_grade()]) *
-                         static_cast<float>(EdgeFactor(edgeid));
+                         RideFactor(edge) * static_cast<float>(EdgeFactor(edgeid));
     return {shortest_ ? edge->length() : sec * factor, sec};
   }
 
@@ -924,7 +964,7 @@ Cost BicycleCost::EdgeCost(const baldr::DirectedEdge* edge,
 
   uint32_t bike_speed = BikeSpeed(edge);
 
-  factor *= EdgeFactor(edgeid);
+  factor *= RideFactor(edge) * EdgeFactor(edgeid);
 
   // Compute elapsed time based on speed. Modulate cost with weighting factors.
   float sec = (edge->length() * kSpeedFactor[bike_speed]);
@@ -1121,6 +1161,9 @@ void ParseBicycleCostOptions(const rapidjson::Document& doc,
     JSON_PBF_RANGED_DEFAULT(co, kUseUnpavedRange, json, "/use_unpaved", use_unpaved, warnings);
   if (co->has_use_trails_case() || rapidjson::get_child_optional(json, "/use_trails"))
     JSON_PBF_RANGED_DEFAULT(co, kUseTrailsRange, json, "/use_trails", use_trails, warnings);
+  JSON_PBF_RANGED_DEFAULT(co, kUseBikeNetworkRange, json, "/use_bike_network", use_bike_network,
+                          warnings);
+  JSON_PBF_RANGED_DEFAULT(co, kMaxSlopeRange, json, "/max_slope", max_slope, warnings);
   if (auto ferries = rapidjson::get_child_optional(json, "/allowed_ferries")) {
     auto* allowed = co->mutable_allowed_ferries();
     allowed->clear_way_ids();

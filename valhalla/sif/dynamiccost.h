@@ -470,7 +470,7 @@ public:
    * @return true if the edge is allowed to be used (either as a candidate or a reach traversal)
    */
   inline virtual bool Allowed(const baldr::DirectedEdge* edge,
-                              const baldr::graph_tile_ptr&,
+                              const baldr::graph_tile_ptr& tile,
                               const baldr::GraphId&,
                               uint16_t disallow_mask = kDisallowNone) const {
     auto access_mask = (ignore_access_ ? baldr::kAllAccess : access_mask_);
@@ -481,7 +481,8 @@ public:
         ((disallow_mask & kDisallowEndRestriction) && edge->end_restriction()) ||
         ((disallow_mask & kDisallowSimpleRestriction) && edge->restrictions()) ||
         ((disallow_mask & kDisallowShortcut) && edge->is_shortcut());
-    return accessible && !assumed_restricted &&
+    // a quay that only closed ferries reach is not connected to anything
+    return accessible && !assumed_restricted && !FerryClosed(edge, tile) &&
            ((edge->use() != baldr::Use::kConstruction) || ignore_construction_);
   }
 
@@ -1401,7 +1402,8 @@ protected:
 
         // this range overlaps with the traversed fraction of the edge; figure out
         // how big the overlap is and apply the factor accordingly
-        double fraction = (range.end - std::max(static_cast<double>(start), range.start)) /
+        double fraction = (std::min(static_cast<double>(end), range.end) -
+                           std::max(static_cast<double>(start), range.start)) /
                           (static_cast<double>(end - start));
         partial_factor += fraction * range.factor;
 

@@ -196,6 +196,8 @@ These additional options are available for bicycle costing methods.
 | `use_main_roads` | Riding profile, from 0 to 1. 1 follows primary and secondary roads, 0 looks for tertiary, unclassified and cycleways and leaves the big roads alone. Giving any of `use_main_roads`, `use_unpaved` and `use_trails` replaces the model behind `use_roads` and `avoid_bad_surfaces`; the ones left out are 0.5. |
 | `use_unpaved` | Riding profile, from 0 to 1. 0 avoids unpaved ways even at the price of a long detour, 0.5 only accounts for the lower speed, 1 looks for them. See `use_main_roads`. |
 | `use_trails` | Riding profile, from 0 to 1. Willingness to take footpaths, bridleways, mountain bike trails and anything too rough to ride. 0 avoids them even at the price of a long detour, 1 almost ignores that they are trails. They are never forbidden, some places have no other access. See `use_main_roads`. |
+| `use_bike_network` | Preference for the signed bicycle routes, from 0 to 1. With 1, a road that is on none of them costs twice as much. The default value is 0. |
+| `max_slope` | The steepest slope, in percent, the rider wants to go up or down. Steeper roads are not forbidden, each percent above the limit adds half of the cost of the road. It relies on the steepest slope measured along each edge. There is no limit by default. |
 | `allowed_ferries` | Array of OpenStreetMap way ids: the ferries the route may board. A listed ferry only costs its own time, and the bicycle may be walked along footways to reach it. The others are closed, unless there is no other way to the destination, see [ferries](#ferries). An empty array closes them all; leave the option out to rely on `use_ferry`. |
 |`bss_return_cost`| This value is useful when `bikeshare` is chosen as travel mode. It is meant to give the time will be used to return a rental bike. This value will be displayed in the final directions and used to calculate the whole duration. The default value is 120 seconds.|
 |`bss_return_penalty`| This value is useful when `bikeshare` is chosen as travel mode. It is meant to describe the potential effort to return a rental bike. This value won't be displayed and used only inside of the algorithm.|
@@ -372,6 +374,7 @@ For example a bus request with the result in Spanish using the OSRM (Open Source
 | :------------------ | :----------- |
 | `exclude_locations` |  A set of locations to exclude or avoid within a route can be specified using a JSON array of avoid_locations. The avoid_locations have the same format as the locations list. At a minimum each avoid location must include latitude and longitude. The avoid_locations are mapped to the closest road or roads and these roads are excluded from the route path computation.|
 | `exclude_polygons` | One or more exterior rings of polygons in the form of nested JSON arrays, e.g. `[[[lon1, lat1], [lon2,lat2]],[[lon1,lat1],[lon2,lat2]]]`. Roads intersecting these rings will be avoided during path finding. Alternatively, pass a FeatureCollection of polygon features, where each feature may have a `levels` property, which must be an array of floats. If present, only edges intersecting the rings that also match one of the passed levels will be excluded (see example request below). Valhalla will close open rings (i.e. copy the first coordinate to the last position).|
+| `zones` | Areas to stay out of or to cross only if it is worth it, as an array of GeoJSON features or a FeatureCollection, see [zones](#zones). |
 | `date_time` | This is the local date and time at the location.<ul><li>`type`<ul><li>0 - Current departure time.</li><li>1 - Specified departure time</li><li>2 - Specified arrival time. Not yet implemented for multimodal costing method.</li><li>3 - Invariant specified time. Time does not vary over the course of the path. Not implemented for multimodal or bike share routing</li></ul></li><li>`value` - the date and time is specified in ISO 8601 format (YYYY-MM-DDThh:mm) in the local time zone of departure or arrival.  For example "2016-07-03T08:06"</li></ul><br> |
 | `elevation_interval` | Elevation interval (meters) for requesting elevation along the route. Valhalla data must have been generated with elevation data. If no `elevation_interval` is specified, no elevation will be returned for the route. An elevation interval of 30 meters is recommended when elevation along the route is desired, matching the default data source's resolution. |
 | `elevation_smoothing` | Standard deviation, in meters, of a gaussian smoothing of the `elevation` along the route, up to 500. The default, 0, returns the elevation as it is in the graph. With smoothing, elevation also runs straight over bridges, through tunnels and along ferries, and grades are capped to 20 % on roads and 50 % on tracks, paths, footways and steps. `elevation_gain` and `elevation_loss` follow the smoothed elevation. |
@@ -406,6 +409,29 @@ For `exclude_polygons`, a request only excluding intersecting edges on given lev
   }
 }
 ```
+
+#### Zones
+
+A zone is a GeoJSON feature:
+
+* a `Polygon`, whose inner rings are holes
+* a `Point` with a `radius` property in meters: a circle
+* a `LineString` with a `radius` property in meters: a corridor on both sides of the line
+
+Without a `factor` property the zone is closed: no road that touches it is used. With a `factor`, from 1 up, the part of a road that lies in the zone costs that many times more. Where zones overlap the highest factor applies.
+
+A location in a closed zone can still be reached: the zone is then crossed as little as possible rather than closed. The same goes for the part inside of the zone of a road that has a location on it.
+
+```json
+{
+  "zones": [
+    {"type": "Feature", "geometry": {"type": "Point", "coordinates": [7.17, 45.87]}, "properties": {"radius": 800}},
+    {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[8.0, 46.2], [8.1, 46.2], [8.1, 46.3], [8.0, 46.2]]]}, "properties": {"factor": 3}}
+  ]
+}
+```
+
+The total number of edges in the zones is limited by `service_limits.max_zone_edges`. Zones work with every costing except the multimodal ones, and with the matrix, isochrone and optimized route services.
 
 ## Outputs of a route
 

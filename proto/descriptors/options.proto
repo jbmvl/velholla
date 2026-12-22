@@ -19,6 +19,16 @@ message Ring {
   repeated LatLng coords = 1;
 }
 
+// An area the route has to stay out of, or rather would
+message Zone {
+  repeated Ring lines = 1;  // the rings of a polygon, or the one line of a corridor (a point for a circle)
+  bool polygon = 2;
+  double radius = 3;        // meters on each side of the line, unused for a polygon
+  oneof has_factor {
+    double factor = 4;      // cost factor within the zone, which is closed if there is none
+  }
+}
+
 message Levels {
   repeated float levels = 1;
 }
@@ -381,6 +391,12 @@ message Costing {
     oneof has_use_unpaved {
       float use_unpaved = 102;
     }
+    oneof has_use_bike_network {
+      float use_bike_network = 104;
+    }
+    oneof has_max_slope {
+      float max_slope = 105;
+    }
     AllowedFerries allowed_ferries = 103; // a message, to tell "no ferry at all" from "not given"
   }
 
@@ -576,4 +592,5 @@ message Options {
   uint32 expansion_max_distance = 66;                              // Maximum path distance in meters for expansion. 0 = disabled.
   bool edge_attributes = 67;                                       // Include the edges of each leg into the Valhalla serializer response
   float elevation_smoothing = 68;                                  // Standard deviation in meters of the smoothing of the route elevation [default = 0.0]
+  repeated Zone zones = 69;                                        // Areas to stay out of
 }

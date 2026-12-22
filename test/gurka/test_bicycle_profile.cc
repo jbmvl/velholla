@@ -1,4 +1,5 @@
 #include "gurka.h"
+#include "test.h"
 
 #include <gtest/gtest.h>
 
@@ -96,4 +97,58 @@ TEST_F(BicycleProfile, Unpaved) {
                                          {"use_main_roads", "0"},
                                          {"use_unpaved", "1"}}),
                                   {"ATZ"});
+}
+
+// AMZ and AQZ are the same kind of road, only the second is on a signed bicycle route
+TEST(BicycleNetwork, PrefersSignedRoutes) {
+  const std::string ascii_map = R"(
+      M-----N
+      |     |
+      A     Z
+      |     |
+      |     |
+      Q-----R
+  )";
+  const gurka::ways ways = {{"AMNZ", {{"highway", "tertiary"}}}, {"AQRZ", {{"highway", "tertiary"}}}};
+  const gurka::relations relations = {
+      {{{gurka::way_member, "AQRZ"}}, {{"type", "route"}, {"route", "bicycle"}, {"network", "rcn"}}}};
+  const auto layout = gurka::detail::map_to_coordinates(ascii_map, 100);
+  auto map = gurka::buildtiles(layout, ways, {}, relations, "test/data/bicycle_network");
+  for (const std::string profile :
+       {"/costing_options/bicycle/use_roads", "/costing_options/bicycle/use_main_roads"}) {
+    const auto route = [&](const std::string& network) {
+      return gurka::do_action(valhalla::Options::route, map, {"A", "Z"}, "bicycle",
+                              {{profile, "0.5"},
+                               {"/costing_options/bicycle/use_bike_network", network}});
+    };
+    gurka::assert::raw::expect_path(route("0"), {"AMNZ"}, profile);
+    gurka::assert::raw::expect_path(route("1"), {"AQRZ"}, profile);
+  }
+}
+
+// AZ goes straight over a wall, AQZ around it
+TEST(BicycleMaxSlope, AvoidsTheWall) {
+  const std::string ascii_map = R"(
+      A-------Z
+      |       |
+      Q-------R
+  )";
+  const gurka::ways ways = {{"AZ", {{"highway", "tertiary"}}}, {"AQRZ", {{"highway", "tertiary"}}}};
+  const auto layout = gurka::detail::map_to_coordinates(ascii_map, 100);
+  auto map = gurka::buildtiles(layout, ways, {}, {}, "test/data/bicycle_max_slope");
+  test::customize_edges(map.config, [](const baldr::GraphId&, baldr::DirectedEdge& edge) {
+    // only AZ is that short
+    if (edge.length() < 1000) {
+      edge.set_max_up_slope(edge.forward() ? 20.0f : 0.0f);
+      edge.set_max_down_slope(edge.forward() ? 0.0f : -20.0f);
+    }
+  });
+  const auto route = [&](const std::string& from, const std::string& to, const std::string& slope) {
+    return gurka::do_action(valhalla::Options::route, map, {from, to}, "bicycle",
+                            {{"/costing_options/bicycle/use_main_roads", "0.5"},
+                             {"/costing_options/bicycle/max_slope", slope}});
+  };
+  gurka::assert::raw::expect_path(route("A", "Z", "25"), {"AZ"});
+  gurka::assert::raw::expect_path(route("A", "Z", "10"), {"AQRZ"});
+  gurka::assert::raw::expect_path(route("Z", "A", "10"), {"AQRZ"});
 }
