@@ -3,26 +3,56 @@
 **Valhalla, for people who ride bikes.** *Vélo* is French for bicycle, *holla* is what you shout at the top of the pass.
 
 > [!IMPORTANT]
-> Velholla is a **modified, unofficial fork** of [Valhalla](https://github.com/valhalla/valhalla), based on release **3.9.3**. It is not affiliated with or endorsed by the Valhalla project. Please do not report problems met here to them. Nearly all of the code is the work of the [Valhalla contributors](AUTHORS), under the same [MIT License](COPYING).
+> Velholla is a **modified, unofficial fork** of [Valhalla](https://github.com/valhalla/valhalla), based on release **3.9.3** plus the later fixes of its `master` branch. It is not affiliated with or endorsed by the Valhalla project. Please do not report problems met here to them. Nearly all of the code is the work of the [Valhalla contributors](AUTHORS), under the same [MIT License](COPYING).
 
-## What is different
+## Why this fork
 
-Everything below is optional: requests and configurations written for Valhalla 3.9.3 keep working, and the tile format is the same. One bug is also fixed: `linear_cost_factors` on a part of an edge no longer count for more than the part that is traversed.
+Velholla comes from a long-distance cycling project that asks Valhalla for routes of hundreds of kilometers across Europe. This table lists what got in the way and what was done about it. Everything is optional: requests and configurations written for Valhalla keep working, and the tile format is the same.
 
-| | Option | What it does |
+| What went wrong | Why, in Valhalla | What Velholla does |
 | --- | --- | --- |
-| **Riding profiles** | `use_main_roads`, `use_unpaved`, `use_trails` | Say what you like to ride. With `use_trails` at 0, far fewer shortcuts down a hiking trail between two hairpins. |
-| **Zones** | `zones` | Close an area, or make it cost more: polygon, circle, or corridor along a line. |
-| **Ferries** | `allowed_ferries` | Name the ferries the route may board, the others are closed. Each leg lists its crossings. |
-| **Slopes and signed routes** | `max_slope`, `use_bike_network` | Avoid what is too steep, prefer the signed bicycle networks. |
-| **One call instead of three** | `edge_attributes` | `/route` also returns the ways it follows: surface, road class, timing, tunnels, bridges. |
-| **Cleaner elevation** | `elevation_smoothing` | Smoothed along the route, straight over bridges and through tunnels, with matching gain and loss. |
-| **Another elevation source** | `additional_data.elevation_terrarium` | Read Terrarium WebP tiles when building the graph. |
-| **Quays that connect** | `mjolnir.data_processing.ferry_terminal_link_distance` | Link the ferry terminals that OpenStreetMap leaves isolated. |
+| **Shortcuts down hiking trails.** On a pass, the route cuts the hairpins by a footpath, even for a road bike. | The bicycle cost adds up small penalties. A trail ends up costing about as much as a road, so the time saved by the cut decides. `use_roads` and `avoid_bad_surfaces` do not change that. | `use_main_roads`, `use_unpaved`, `use_trails`: the kind of way *multiplies* the cost. Trails are never forbidden, some places have no other access. |
+| **No way to say "not too steep" or "follow the signed routes".** | `use_hills` is a general preference, with no limit in percent. A signed route is only 5 % cheaper, and nothing changes that. | `max_slope` and `use_bike_network`. |
+| **Areas to avoid are all or nothing.** | `exclude_polygons` closes polygons, and a location inside of one cannot be reached. | `zones`: polygon, circle or corridor along a line, closed or only more expensive. A location in a closed zone stays reachable. |
+| **Ferries nobody asked for.** | `use_ferry: 0` is a strong penalty, not a refusal, and there is no way to choose one ferry. | `allowed_ferries`: the ferries the route may board, by OSM way id. The others are closed, unless there is no other way. |
+| **Ferries that cannot be boarded.** | Many ferry ways of OpenStreetMap end at a terminal that no street reaches, or that only a footway does. | `ferry_terminal_link_distance` links those terminals when the graph is built. The bicycle may be walked to a ferry that was listed. |
+| **Several calls for one route.** | `/route` does not give the surface, road class or time of each way. They take a second call to `trace_attributes`, matched back to the route by the client. | `edge_attributes`: they come with the route, along with its ferries. |
+| **Too much climbing.** Cliffs under bridges, mountains over tunnels, noise from the terrain. | The elevation of the ground is returned as it is, whatever the road does. | `elevation_smoothing`: smoothed along the route, straight over bridges and through tunnels, with capped grades. The leg gives the matching `elevation_gain` and `elevation_loss`. |
+| **An elevation that does not match the map.** | Only `hgt` tiles can be read. | `additional_data.elevation_terrarium` reads Terrarium WebP tiles, which many 3D maps use. |
+| **Slow long routes.** | The search assumes that every road could be ridden at twice the cycling speed, and explores a lot for nothing. | A tighter bound under a riding profile. It is an approximation: the paths found cost up to about 1 % more. |
+| **A factor applied to too much of a road.** | With `linear_cost_factors` on a part of an edge, more than the part that is traversed was counted. | Fixed. |
+| **A graph that needs a lot of disk to build.** | Temporary files stay until the end, and tiles exist twice while the archive is written. | They are freed as soon as possible, see [below](#building-a-graph-with-less-disk). |
 
-It also searches long bicycle routes faster under a riding profile when ferries are closed.
+### What it changes on real roads
 
-The options are described in the [route API reference](docs/docs/api/route/api-reference.md), the exact list of changes is in the [changelog](CHANGELOG.md) under *Unreleased*, and [this comparison](https://github.com/jbmvl/velholla/compare/3.9.3...bike) shows every modified line.
+Twelve descents of Alpine passes, measured on the same server and the same graph with `scripts/bike_bench/bench.mjs`. "Trails" adds up tracks, paths, footways and steps.
+
+| Profile | Trails with the usual options | Trails with a riding profile | Total distance |
+| --- | --- | --- | --- |
+| Main roads | 16.7 km | 0.3 km | 411 → 451 km |
+| Small roads | 19.5 km | 0.7 km | 411 → 452 km |
+| Gravel | 161.5 km | 87.0 km | 365 → 407 km |
+
+Known limits: a few trails remain on longer crossings, on the Simplon and the Ventoux for example, and the factors were tuned on the Alps only.
+
+### Could this go upstream?
+
+Maybe one day, in small independent pull requests. **It is not ready.** The code was written with the help of an AI and has not been reviewed by a C++ developer yet. Valhalla [accepts AI-assisted work](#generative-ai-usage) if a person understands every line and writes the description of the pull request.
+
+| Candidate | Code | Tests | To settle first |
+| --- | --- | --- | --- |
+| `linear_cost_factors` fix | `valhalla/sif/dynamiccost.h` | `gurka_linear_feature_factors` | Nothing known: the best first one, small and useful to everyone. |
+| `edge_attributes` | `src/tyr/route_serializer_valhalla.cc` | `gurka_edge_attributes` | Names of the fields, overlap with `trace_attributes`. |
+| Less disk to build | `src/mjolnir/util.cc`, `scripts/valhalla_build_extract` | `test_valhalla_build_extract.py` | Little: `--move` is separate from the rest. |
+| Elevation smoothing | `src/tyr/elevation_profile.cc` | `elevation_profile`, `gurka_elevation` | Whether this belongs in the engine or in the client. |
+| Terrarium tiles | `src/skadi/terrarium.cc` | `terrarium` | A new dependency, libwebp. |
+| Zones | `src/loki/zones.cc` | `gurka_zones` | Overlap with `exclude_polygons` and `linear_cost_factors`. |
+| Ferries | `src/mjolnir/ferry_terminals.cc`, `src/sif/bicyclecost.cc`, `valhalla/sif/dynamiccost.h` | `gurka_allowed_ferries`, `gurka_ferry_connections` | It touches the access rules, and it adds ways that OpenStreetMap does not have. |
+| Riding profiles | `src/sif/bicyclecost.cc` | `gurka_bicycle_profile` | The most debatable: a second cost model next to the current one, tuned on one region, with an approximate search bound. |
+
+## Using it
+
+The options are described in the [route API reference](docs/docs/api/route/api-reference.md), the exact list of changes is in the [changelog](CHANGELOG.md) under *Unreleased*, and [this comparison](https://github.com/jbmvl/velholla/compare/907fb2291...master) shows every modified line.
 
 ```json
 {
@@ -42,7 +72,7 @@ The options are described in the [route API reference](docs/docs/api/route/api-r
 }
 ```
 
-A Docker image (amd64) is built from the `bike` branch: `ghcr.io/jbmvl/velholla:bike`. The programs inside keep their `valhalla_*` names.
+A Docker image (amd64) is built from the `master` branch: `ghcr.io/jbmvl/velholla:latest`. The programs inside keep their `valhalla_*` names.
 
 ### Building a graph with less disk
 
@@ -117,13 +147,7 @@ There are several key features that we hope can differentiate the Valhalla proje
 
 ## Platform Compatibility
 
-Valhalla is fully functional on many Linux and Mac OS distributions, and is also used on iOS and Android devices.
-
-For Windows, not all functionality is fully supported yet. Building the Valhalla library works flawlessly, as well as the following application modules:
-
-- `TOOLS`: utilities to query and benchmark various components
-- `DATA_TOOLS`: utilities to build input data and handle transit
-- `PYTHON_BINDINGS`: use all actions (route, isochrones, matrix etc) via the Valhalla Python library (needs a full (i.e. development) Python distribution in the `PATH`)
+Valhalla is fully functional on all modern 32-/64-bit Linux, MacOS, Windows, iOS and Android distributions. Graphs built on one platform can be consumed by any other platform.
 
 ## Organization
 
@@ -232,3 +256,4 @@ The following projects are open-source and built with the intention to make it e
 - [**routingpy**](https://github.com/gis-ops/routingpy): A Python client for most open-source routing engines, including Valhalla, with a common interface for all engines. Available on [PyPI](https://pypi.org/project/routingpy/).
 - [**routingjs**](https://github.com/gis-ops/routingjs): A TypeScript client for most open-source routing engines, including Valhalla, with a common interface for all engines. Available as engine-specific packages on [npm](https://www.npmjs.com/package/@routingjs/valhalla).
 - [**Valhalla_jll.jl**](https://github.com/JuliaBinaryWrappers/Valhalla_jll.jl): Valhalla binaries shipped for Julia.
+- [**valhalla-mobile**](https://github.com/Rallista/valhalla-mobile): A wrapper library for valhalla on iOS (Swift) and (Android) Kotlin. Released through Swift Package Manager and Maven Central.

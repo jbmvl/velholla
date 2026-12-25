@@ -411,6 +411,8 @@ public:
    * @param  pred          Predecessor edge information.
    * @param  tile          Pointer to the graph tile containing the to edge.
    * @param  reader_getter Functor that facilitates access to a limited version of the graph reader
+   * @param  skip_destonly_penalty  Don't add the destination only penalty, e.g. for edges
+   *                                the request explicitly allows
    * @return Returns the cost and time (seconds)
    */
   virtual Cost TransitionCost(const baldr::DirectedEdge* edge,
@@ -418,7 +420,8 @@ public:
                               const EdgeLabel& pred,
                               const graph_tile_ptr& tile,
                               const std::function<LimitedGraphReader()>& reader_getter,
-                              const bool edge_destonly) const override;
+                              const bool edge_destonly,
+                              const bool skip_destonly_penalty) const override;
 
   /**
    * Returns the cost to make the transition from the predecessor edge
@@ -433,6 +436,8 @@ public:
    * reader
    * @param  has_measured_speed Do we have any of the measured speed types set?
    * @param  internal_turn      Did we make an turn on a short internal edge.
+   * @param  skip_destonly_penalty  Don't add the destination only penalty, e.g. for edges
+   *                                the request explicitly allows
    * @return  Returns the cost and time (seconds)
    */
   virtual Cost TransitionCostReverse(const uint32_t idx,
@@ -444,7 +449,8 @@ public:
                                      const std::function<LimitedGraphReader()>& reader_getter,
                                      const bool /*has_measured_speed*/,
                                      const InternalTurn /*internal_turn*/,
-                                     const bool opp_edge_destonly) const override;
+                                     const bool opp_edge_destonly,
+                                     const bool skip_destonly_penalty) const override;
 
   /**
    * Get the cost factor for A* heuristics. This factor is multiplied
@@ -977,11 +983,12 @@ Cost BicycleCost::TransitionCost(const baldr::DirectedEdge* edge,
                                  const EdgeLabel& pred,
                                  const graph_tile_ptr& /*tile*/,
                                  const std::function<LimitedGraphReader()>& /*reader_getter*/,
-                                 const bool edge_destonly) const {
+                                 const bool edge_destonly,
+                                 const bool skip_destonly_penalty) const {
   // Get the transition cost for country crossing, ferry, gate, toll booth,
   // destination only, alley, maneuver penalty
   uint32_t idx = pred.opp_local_idx();
-  Cost c = base_transition_cost(node, edge, &pred, idx, edge_destonly);
+  Cost c = base_transition_cost(node, edge, &pred, idx, edge_destonly, false, skip_destonly_penalty);
 
   // Reduce penalty to make this turn if the road we are turning on has some kind of bicycle
   // accommodation
@@ -1061,7 +1068,8 @@ Cost BicycleCost::TransitionCostReverse(const uint32_t idx,
                                         const std::function<LimitedGraphReader()>& /*reader_getter*/,
                                         const bool /*has_measured_speed*/,
                                         const InternalTurn /*internal_turn*/,
-                                        const bool opp_edge_destonly) const {
+                                        const bool opp_edge_destonly,
+                                        const bool skip_destonly_penalty) const {
 
   // Bicycles should be able to make uturns on short internal edges; therefore, InternalTurn
   // is ignored for now.
@@ -1069,7 +1077,8 @@ Cost BicycleCost::TransitionCostReverse(const uint32_t idx,
 
   // Get the transition cost for country crossing, ferry, gate, toll booth,
   // destination only, alley, maneuver penalty
-  Cost c = base_transition_cost(node, edge, pred, idx, pred_label.destonly(), opp_edge_destonly);
+  Cost c = base_transition_cost(node, edge, pred, idx, pred_label.destonly(), opp_edge_destonly,
+                                skip_destonly_penalty);
 
   // Reduce penalty to make this turn if the road we are turning on has some kind of bicycle
   // accommodation

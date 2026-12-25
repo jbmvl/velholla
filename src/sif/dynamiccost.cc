@@ -264,6 +264,7 @@ Cost DynamicCost::TransitionCost(const DirectedEdge*,
                                  const EdgeLabel&,
                                  const graph_tile_ptr&,
                                  const std::function<baldr::LimitedGraphReader()>&,
+                                 const bool,
                                  const bool) const {
   return {0.0f, 0.0f};
 }
@@ -281,6 +282,7 @@ Cost DynamicCost::TransitionCostReverse(const uint32_t,
                                         const std::function<baldr::LimitedGraphReader()>&,
                                         const bool,
                                         const InternalTurn,
+                                        const bool,
                                         const bool) const {
   return {0.0f, 0.0f};
 }
